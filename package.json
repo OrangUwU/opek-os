@@ -1,8 +1,8 @@
 {
   "name": "opek-os",
-  "version": "4.2.0",
+  "version": "4.2.6",
   "private": true,
-  "description": "OPEK-OS // Spatial Command Workspace — Tactile Web Desktop OS, 3D Kawah Ijen GIS Telemetry, Audio-Reactive GLSL Deck & Live Event Command Center",
+  "description": "OPEK-OS // Tactile Spatial Desktop — Industrial Web OS with 3D Kawah Ijen GIS Twin, Audio-Reactive GLSL OP-DECK, AVELORA Stage Command & Optical GLSL Inspector",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

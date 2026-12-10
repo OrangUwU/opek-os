@@ -2,10 +2,11 @@
 
 import { soundEngine } from './soundEngine';
 
-export type SynthPresetId = 'night-drive' | 'british-indie' | 'telemetry-808';
+export type SynthPresetId = 'midnight-drive' | 'arca-nova' | 'sub-telemetry';
 
 export interface SynthPresetMeta {
   id: SynthPresetId;
+  code: string;
   name: string;
   subtitle: string;
   bpm: number;
@@ -14,48 +15,53 @@ export interface SynthPresetMeta {
 
 export const SYNTH_PRESETS: SynthPresetMeta[] = [
   {
-    id: 'night-drive',
-    name: 'BANYUWANGI NIGHT DRIVE',
-    subtitle: 'ANALOG JUNO PAD // 104 BPM',
+    id: 'midnight-drive',
+    code: '01',
+    name: 'BANYUWANGI MIDNIGHT DRIVE',
+    subtitle: 'ANALOG JUNO PAD + OCTAVE BASS // 104 BPM',
     bpm: 104,
     keyLabel: 'F MAJ9',
   },
   {
-    id: 'british-indie',
-    name: 'BRITISH INDIE CHORDS',
-    subtitle: 'JANGLE CHORUS PLUCK // 118 BPM',
-    bpm: 118,
-    keyLabel: 'B MIN7',
+    id: 'arca-nova',
+    code: '02',
+    name: 'ARCA NOVA CHORDS',
+    subtitle: 'XI-2 SAINTEK FM RHODES + BREAKBEAT // 116 BPM',
+    bpm: 116,
+    keyLabel: 'B MIN9',
   },
   {
-    id: 'telemetry-808',
-    name: '808 TELEMETRY PULSE',
-    subtitle: 'SUB-808 + MODULAR ARP // 128 BPM',
+    id: 'sub-telemetry',
+    code: '03',
+    name: 'SUB-BASS TELEMETRY',
+    subtitle: 'DEEP 808 + ACID MODULAR PULSE // 128 BPM',
     bpm: 128,
     keyLabel: 'D MIN',
   },
 ];
 
 export interface FrequencyTelemetry {
-  bass: number; // 0..1
-  mid: number; // 0..1
-  treble: number; // 0..1
-  overall: number; // 0..1
+  bass: number;
+  mid: number;
+  treble: number;
+  overall: number;
+  warp: number;
   bins: Uint8Array;
   waveform: Uint8Array;
 }
 
 /**
- * Pure Web Audio Procedural Synthesizer + Custom File DSP Engine
- * Routes all sound through: MasterBus -> LowShelf (BASS) -> Dry/Wet Algorithmic Reverb -> AnalyserNode -> Output
+ * OP-DECK.FM Procedural Web Audio Synthesizer & Custom File DSP Engine
+ * Signal Chain: MasterBus -> Lowpass (FILTER CUTOFF) -> LowShelf (BASS BOOST) -> Dry/Wet Ambience -> Compressor -> AnalyserNode -> Output
  */
-class SynthDeckAudioEngine {
+class OpDeckSynthEngine {
   private initialized = false;
   private isPlaying = false;
-  private preset: SynthPresetId = 'night-drive';
+  private preset: SynthPresetId = 'midnight-drive';
   private sourceMode: 'synth' | 'custom' = 'synth';
 
   private masterBus: GainNode | null = null;
+  private cutoffFilter: BiquadFilterNode | null = null;
   private bassFilter: BiquadFilterNode | null = null;
   private dryGain: GainNode | null = null;
   private wetGain: GainNode | null = null;
@@ -64,20 +70,18 @@ class SynthDeckAudioEngine {
   private analyser: AnalyserNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
 
-  // Sequencer scheduling state
   private stepTimer: number | null = null;
   private currentStep = 0;
   private nextNoteTime = 0;
 
-  // Custom uploaded audio buffer playback
   private customBuffer: AudioBuffer | null = null;
   private customSource: AudioBufferSourceNode | null = null;
   private customName: string | null = null;
 
-  // DSP parameter state (0..1)
-  private bassNorm = 0.55;
-  private reverbNorm = 0.35;
-  private shaderGainNorm = 0.6;
+  // 3 Rotary Encoder States (0..1)
+  private filterCutoffNorm = 0.78; // 220Hz .. 14000Hz
+  private bassBoostNorm = 0.55; // -6dB .. +16dB
+  private shaderWarpNorm = 0.62; // 0.40x .. 2.50x
 
   // Pre-allocated zero-GC FFT arrays
   private bins = new Uint8Array(128);
@@ -87,6 +91,7 @@ class SynthDeckAudioEngine {
     mid: 0,
     treble: 0,
     overall: 0,
+    warp: 1.5,
     bins: this.bins,
     waveform: this.waveform,
   };
@@ -107,15 +112,18 @@ class SynthDeckAudioEngine {
     this.masterBus = ctx.createGain();
     this.masterBus.gain.value = 0.82;
 
+    this.cutoffFilter = ctx.createBiquadFilter();
+    this.cutoffFilter.type = 'lowpass';
+    this.cutoffFilter.Q.value = 2.4;
+
     this.bassFilter = ctx.createBiquadFilter();
     this.bassFilter.type = 'lowshelf';
-    this.bassFilter.frequency.value = 145;
-    this.bassFilter.gain.value = (this.bassNorm - 0.35) * 18;
+    this.bassFilter.frequency.value = 135;
 
     this.dryGain = ctx.createGain();
     this.wetGain = ctx.createGain();
     this.convolver = ctx.createConvolver();
-    this.convolver.buffer = this.createImpulseResponse(ctx, 2.2, 2.8);
+    this.convolver.buffer = this.createImpulseResponse(ctx, 1.9, 2.7);
 
     this.compressor = ctx.createDynamicsCompressor();
     this.compressor.threshold.value = -12;
@@ -125,7 +133,7 @@ class SynthDeckAudioEngine {
     this.compressor.release.value = 0.16;
 
     this.analyser = ctx.createAnalyser();
-    this.analyser.fftSize = 256; // 128 frequency bins
+    this.analyser.fftSize = 256; // 128 bins
     this.analyser.smoothingTimeConstant = 0.8;
 
     this.bins = new Uint8Array(this.analyser.frequencyBinCount);
@@ -133,7 +141,6 @@ class SynthDeckAudioEngine {
     this.telemetry.bins = this.bins;
     this.telemetry.waveform = this.waveform;
 
-    // Noise buffer for snares & hi-hats
     const noiseLen = Math.floor(ctx.sampleRate * 1.0);
     const nBuf = ctx.createBuffer(1, noiseLen, ctx.sampleRate);
     const nData = nBuf.getChannelData(0);
@@ -142,8 +149,8 @@ class SynthDeckAudioEngine {
     }
     this.noiseBuffer = nBuf;
 
-    // Signal graph wiring
-    this.masterBus.connect(this.bassFilter);
+    this.masterBus.connect(this.cutoffFilter);
+    this.cutoffFilter.connect(this.bassFilter);
 
     this.bassFilter.connect(this.dryGain);
     this.dryGain.connect(this.compressor);
@@ -167,38 +174,63 @@ class SynthDeckAudioEngine {
       const data = impulse.getChannelData(ch);
       for (let i = 0; i < length; i++) {
         const env = Math.pow(1 - i / length, decay);
-        data[i] = (Math.random() * 2 - 1) * env * 0.55;
+        data[i] = (Math.random() * 2 - 1) * env * 0.45;
       }
     }
     return impulse;
   }
 
+  public getCutoffHz(): number {
+    // Exponential curve 220Hz .. 14000Hz
+    return Math.round(220 * Math.pow(14000 / 220, this.filterCutoffNorm));
+  }
+
+  public getBassBoostDb(): number {
+    return -6 + this.bassBoostNorm * 22; // -6dB .. +16dB
+  }
+
+  public getShaderWarpMultiplier(): number {
+    return 0.4 + this.shaderWarpNorm * 2.1; // 0.40x .. 2.50x
+  }
+
   private applyDspParams(): void {
     const ctx = soundEngine.getContext();
-    if (!ctx || !this.bassFilter || !this.dryGain || !this.wetGain) return;
+    if (!ctx || !this.cutoffFilter || !this.bassFilter || !this.dryGain || !this.wetGain) return;
     const now = ctx.currentTime;
-    const bassDb = -6 + this.bassNorm * 20; // -6dB to +14dB
+    const cutoffHz = this.getCutoffHz();
+    const bassDb = this.getBassBoostDb();
+
+    this.cutoffFilter.frequency.setTargetAtTime(cutoffHz, now, 0.025);
+    this.cutoffFilter.Q.setTargetAtTime(1.2 + (1 - this.filterCutoffNorm) * 4.5, now, 0.025);
     this.bassFilter.gain.setTargetAtTime(bassDb, now, 0.03);
-    this.dryGain.gain.setTargetAtTime(1 - this.reverbNorm * 0.42, now, 0.03);
-    this.wetGain.gain.setTargetAtTime(this.reverbNorm * 0.72, now, 0.03);
+    this.dryGain.gain.setTargetAtTime(0.84, now, 0.03);
+    this.wetGain.gain.setTargetAtTime(0.28, now, 0.03);
   }
 
-  public setBass(norm: number): void {
-    this.bassNorm = Math.max(0, Math.min(1, norm));
+  public setFilterCutoff(norm: number): void {
+    this.filterCutoffNorm = Math.max(0, Math.min(1, norm));
     this.applyDspParams();
   }
 
-  public setReverb(norm: number): void {
-    this.reverbNorm = Math.max(0, Math.min(1, norm));
+  public setBassBoost(norm: number): void {
+    this.bassBoostNorm = Math.max(0, Math.min(1, norm));
     this.applyDspParams();
   }
 
-  public setShaderGain(norm: number): void {
-    this.shaderGainNorm = Math.max(0, Math.min(1, norm));
+  public setShaderWarp(norm: number): void {
+    this.shaderWarpNorm = Math.max(0, Math.min(1, norm));
   }
 
-  public getShaderGainMultiplier(): number {
-    return 0.45 + this.shaderGainNorm * 1.95;
+  public getFilterCutoffNorm(): number {
+    return this.filterCutoffNorm;
+  }
+
+  public getBassBoostNorm(): number {
+    return this.bassBoostNorm;
+  }
+
+  public getShaderWarpNorm(): number {
+    return this.shaderWarpNorm;
   }
 
   public setPreset(preset: SynthPresetId): void {
@@ -328,12 +360,12 @@ class SynthDeckAudioEngine {
 
   private scheduleStep(ctx: AudioContext, step: number, time: number, dur: number): void {
     if (!this.masterBus) return;
-    if (this.preset === 'night-drive') {
-      this.playNightDriveStep(ctx, step, time, dur);
-    } else if (this.preset === 'british-indie') {
-      this.playBritishIndieStep(ctx, step, time, dur);
+    if (this.preset === 'midnight-drive') {
+      this.playMidnightDriveStep(ctx, step, time, dur);
+    } else if (this.preset === 'arca-nova') {
+      this.playArcaNovaStep(ctx, step, time, dur);
     } else {
-      this.playTelemetry808Step(ctx, step, time, dur);
+      this.playSubTelemetryStep(ctx, step, time, dur);
     }
   }
 
@@ -341,128 +373,107 @@ class SynthDeckAudioEngine {
     return 440 * Math.pow(2, (midi - 69) / 12);
   }
 
-  // Preset 1: BANYUWANGI NIGHT DRIVE (Warm Synthwave / Analog Pad)
-  private playNightDriveStep(ctx: AudioContext, step: number, time: number, dur: number): void {
+  // 01. BANYUWANGI MIDNIGHT DRIVE
+  private playMidnightDriveStep(ctx: AudioContext, step: number, time: number, dur: number): void {
     const bar = Math.floor(step / 16);
     const beatStep = step % 16;
 
-    // Fmaj7 -> Em7 -> Dm9 -> Cmaj9
     const chords = [
-      [53, 57, 60, 64, 67],
-      [52, 55, 59, 62, 67],
-      [50, 53, 57, 60, 64],
-      [48, 52, 55, 59, 62],
+      [53, 57, 60, 64, 67], // Fmaj9
+      [52, 55, 59, 62, 67], // Em7
+      [50, 53, 57, 60, 64], // Dm9
+      [48, 52, 55, 59, 62], // Cmaj9
     ];
     const bassRoots = [41, 40, 38, 36];
 
-    // Warm lush saw pad on bar start
     if (beatStep === 0) {
       chords[bar].forEach((m) => {
         this.triggerPadVoice(ctx, this.midiToFreq(m), time, dur * 15.5, 0.055);
       });
     }
 
-    // Driving 8th-note sub-analog bass
     if (beatStep % 2 === 0) {
       const octave = beatStep % 4 === 2 ? 12 : 0;
-      this.triggerBassVoice(ctx, this.midiToFreq(bassRoots[bar] + octave), time, dur * 1.65, 0.18, 560);
+      this.triggerBassVoice(ctx, this.midiToFreq(bassRoots[bar] + octave), time, dur * 1.65, 0.18, 620);
     }
 
-    // Kick on 0, 4, 8, 12
     if (beatStep % 4 === 0) {
       this.triggerKick(ctx, time, 118, 42, 0.34, 0.42);
     }
-
-    // Crisp rim/snare on 4 & 12
     if (beatStep === 4 || beatStep === 12) {
-      this.triggerSnare(ctx, time, 0.14, 1500);
+      this.triggerSnare(ctx, time, 0.14, 1550);
     }
-
-    // Offbeat hats
     if (beatStep % 2 === 1) {
-      this.triggerHat(ctx, time, beatStep === 15 ? 0.09 : 0.035, 0.06);
+      this.triggerHat(ctx, time, beatStep === 15 ? 0.09 : 0.035, 0.058);
     }
 
-    // Shimmering electric bell arp
     const arpNotes = [72, 76, 79, 76, 74, 72, 69, 72];
     if (beatStep % 2 === 0 && (step % 3 !== 0 || beatStep === 0)) {
       const note = arpNotes[(beatStep / 2) % arpNotes.length];
-      this.triggerPluck(ctx, this.midiToFreq(note), time, dur * 2.2, 0.065, 'triangle');
+      this.triggerPluck(ctx, this.midiToFreq(note), time, dur * 2.2, 0.068, 'triangle');
     }
   }
 
-  // Preset 2: BRITISH INDIE CHORDS (Clean chorus jangle guitar & snappy indie drums)
-  private playBritishIndieStep(ctx: AudioContext, step: number, time: number, dur: number): void {
+  // 02. ARCA NOVA CHORDS
+  private playArcaNovaStep(ctx: AudioContext, step: number, time: number, dur: number): void {
     const bar = Math.floor(step / 16);
     const s = step % 16;
 
-    // Bm7 -> Gmaj7 -> Dmaj7 -> A6
     const chords = [
-      [59, 62, 66, 69],
-      [55, 59, 62, 66],
-      [62, 66, 69, 73],
-      [57, 61, 64, 66],
+      [59, 62, 66, 69, 73], // Bm9
+      [55, 59, 62, 66, 69], // Gmaj9
+      [62, 66, 69, 73, 76], // Dmaj9
+      [57, 61, 64, 68, 71], // A9
     ];
     const bassPattern = [47, 43, 50, 45];
 
-    // Syncopated indie chord strum
     if (s === 0 || s === 3 || s === 6 || s === 10 || s === 14) {
-      const accent = s === 0 || s === 6 ? 0.09 : 0.055;
+      const accent = s === 0 || s === 6 ? 0.085 : 0.052;
       chords[bar].forEach((m, idx) => {
-        this.triggerPluck(ctx, this.midiToFreq(m), time + idx * 0.011, dur * 3.1, accent, 'sawtooth');
+        this.triggerPluck(ctx, this.midiToFreq(m), time + idx * 0.012, dur * 3.4, accent, 'triangle');
       });
     }
 
-    // Tight melodic bass
     if (s === 0 || s === 2 || s === 6 || s === 8 || s === 12 || s === 14) {
       const shift = s === 14 ? 2 : 0;
-      this.triggerBassVoice(ctx, this.midiToFreq(bassPattern[bar] + shift), time, dur * 1.5, 0.19, 720);
+      this.triggerBassVoice(ctx, this.midiToFreq(bassPattern[bar] + shift), time, dur * 1.5, 0.19, 760);
     }
 
-    // Indie rock drum groove
-    if (s === 0 || s === 6 || s === 8) {
-      this.triggerKick(ctx, time, 130, 48, 0.22, 0.36);
+    if (s === 0 || s === 6 || s === 10) {
+      this.triggerKick(ctx, time, 128, 46, 0.24, 0.37);
     }
     if (s === 4 || s === 12) {
-      this.triggerSnare(ctx, time, 0.19, 2100);
+      this.triggerSnare(ctx, time, 0.18, 2000);
     }
-    if (s % 2 === 0) {
-      this.triggerHat(ctx, time, 0.032, s === 10 ? 0.09 : 0.05);
+    if (s % 2 === 0 || s === 15) {
+      this.triggerHat(ctx, time, 0.032, s === 10 ? 0.085 : 0.048);
     }
 
-    // High jangle top-line melody
-    const melody = [78, 76, 74, 73, 71, 73, 74, 76];
+    const melody = [78, 76, 74, 73, 71, 73, 76, 81];
     if (s === 2 || s === 5 || s === 9 || s === 13) {
       const note = melody[(bar * 2 + Math.floor(s / 4)) % melody.length];
-      this.triggerPluck(ctx, this.midiToFreq(note), time, dur * 2.5, 0.06, 'sine');
+      this.triggerPluck(ctx, this.midiToFreq(note), time, dur * 2.5, 0.062, 'sine');
     }
   }
 
-  // Preset 3: 808 TELEMETRY PULSE (Deep sub 808 + modular acid arpeggio)
-  private playTelemetry808Step(ctx: AudioContext, step: number, time: number, dur: number): void {
+  // 03. SUB-BASS TELEMETRY
+  private playSubTelemetryStep(ctx: AudioContext, step: number, time: number, dur: number): void {
     const s = step % 16;
     const bar = Math.floor(step / 16);
 
-    // Sub-heavy 808 kick with long boom
     if (s === 0 || s === 7 || s === 10 || (bar === 3 && s === 14)) {
-      this.triggerKick(ctx, time, 140, 36, 0.48, 0.5);
+      this.triggerKick(ctx, time, 142, 34, 0.5, 0.52);
     }
-
-    // Crisp electro clap/snare
     if (s === 4 || s === 12) {
       this.triggerSnare(ctx, time, 0.16, 2600);
     }
+    const hatVol = s % 4 === 2 ? 0.075 : 0.032;
+    this.triggerHat(ctx, time, s === 14 ? 0.11 : 0.024, hatVol);
 
-    // Fast 16th hi-hats with velocity groove
-    const hatVol = s % 4 === 2 ? 0.08 : 0.035;
-    this.triggerHat(ctx, time, s === 14 ? 0.11 : 0.025, hatVol);
-
-    // Modular D-minor telemetry sequence
     const seq = [50, 50, 62, 53, 57, 50, 60, 55, 50, 65, 62, 57, 53, 55, 57, 60];
-    const cutoff = 500 + ((step * 170) % 1900);
-    this.triggerBassVoice(ctx, this.midiToFreq(seq[s]), time, dur * 0.85, 0.15, cutoff);
+    const cutoff = 520 + ((step * 185) % 2100);
+    this.triggerBassVoice(ctx, this.midiToFreq(seq[s]), time, dur * 0.85, 0.16, cutoff);
 
-    // Radio telemetry high blip
     if (s === 0 || s === 6 || s === 11) {
       const blipNote = bar % 2 === 0 ? 86 : 81;
       this.triggerPluck(ctx, this.midiToFreq(blipNote), time, dur * 1.1, 0.055, 'square');
@@ -512,7 +523,6 @@ class SynthDeckAudioEngine {
     src.start(time);
     src.stop(time + 0.15);
 
-    // Body tone
     const osc = ctx.createOscillator();
     const oGain = ctx.createGain();
     osc.type = 'triangle';
@@ -595,7 +605,7 @@ class SynthDeckAudioEngine {
     osc1.type = 'sawtooth';
     osc2.type = 'triangle';
     osc1.frequency.setValueAtTime(freq, time);
-    osc2.frequency.setValueAtTime(freq * 1.005, time); // Warm analog detune
+    osc2.frequency.setValueAtTime(freq * 1.005, time);
 
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(1150, time);
@@ -649,8 +659,11 @@ class SynthDeckAudioEngine {
     osc.stop(time + dur + 0.02);
   }
 
-  /** Zero-allocation FFT frequency readout for 60-120fps WebGL shaders & 2D spectrum */
+  /** Zero-allocation FFT frequency readout for 60-120fps WebGL shaders & 32-band spectrum */
   public getFrequencyTelemetry(): FrequencyTelemetry {
+    const warp = this.getShaderWarpMultiplier();
+    this.telemetry.warp = warp;
+
     if (this.analyser && this.isPlaying) {
       this.analyser.getByteFrequencyData(this.bins);
       this.analyser.getByteTimeDomainData(this.waveform);
@@ -662,14 +675,12 @@ class SynthDeckAudioEngine {
       let trebleSum = 0;
       for (let i = 42; i < 96; i++) trebleSum += this.bins[i];
 
-      const mult = this.getShaderGainMultiplier();
-      this.telemetry.bass = Math.min(1.5, (bassSum / (10 * 255)) * mult);
-      this.telemetry.mid = Math.min(1.5, (midSum / (32 * 255)) * mult);
-      this.telemetry.treble = Math.min(1.5, (trebleSum / (54 * 255)) * mult);
+      this.telemetry.bass = Math.min(1.6, (bassSum / (10 * 255)) * warp);
+      this.telemetry.mid = Math.min(1.6, (midSum / (32 * 255)) * warp);
+      this.telemetry.treble = Math.min(1.6, (trebleSum / (54 * 255)) * warp);
       this.telemetry.overall =
-        (this.telemetry.bass * 0.45 + this.telemetry.mid * 0.35 + this.telemetry.treble * 0.2);
+        this.telemetry.bass * 0.45 + this.telemetry.mid * 0.35 + this.telemetry.treble * 0.2;
     } else {
-      // Smooth decay to ambient idle pulse when stopped
       this.telemetry.bass *= 0.9;
       this.telemetry.mid *= 0.9;
       this.telemetry.treble *= 0.9;
@@ -683,4 +694,4 @@ class SynthDeckAudioEngine {
   }
 }
 
-export const synthEngine = new SynthDeckAudioEngine();
+export const synthEngine = new OpDeckSynthEngine();

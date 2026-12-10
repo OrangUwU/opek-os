@@ -5,15 +5,11 @@ import { Canvas, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { Disc3, Play, Square, Upload, Waves } from 'lucide-react';
 import { PerformanceTier } from '@/hooks/usePerformanceTier';
-import {
-  SYNTH_PRESETS,
-  SynthPresetId,
-  synthEngine,
-} from '@/lib/synthEngine';
+import { SYNTH_PRESETS, SynthPresetId, synthEngine } from '@/lib/synthEngine';
 import { soundEngine } from '@/lib/soundEngine';
 import WebGLErrorBoundary from '@/components/WebGLErrorBoundary';
 
-interface AudioVisualizerAppProps {
+interface AudioDeckAppProps {
   isActive: boolean;
   perf: PerformanceTier;
 }
@@ -23,24 +19,24 @@ const ORB_VERTEX_SHADER = /* glsl */ `
   uniform float uBass;
   uniform float uMid;
   uniform float uTreble;
+  uniform float uWarp;
 
   varying vec3 vNormal;
   varying vec3 vWorldPos;
   varying float vDisplacement;
 
-  // Compact 3D procedural trigonometric noise for smooth liquid-chrome folding
-  float liquidNoise(vec3 p) {
-    float a = sin(p.x * 2.2 + uTime * 1.1) * cos(p.y * 2.4 - uTime * 0.9) * sin(p.z * 2.1 + uTime * 0.7);
-    float b = sin(p.x * 4.7 - uTime * 1.9 + p.z * 3.1) * cos(p.y * 4.3 + uTime * 1.6) * 0.45;
-    float c = cos((p.x + p.y + p.z) * 6.5 - uTime * 2.8) * 0.2;
+  float plasmaNoise(vec3 p) {
+    float a = sin(p.x * 2.3 + uTime * 1.15) * cos(p.y * 2.5 - uTime * 0.95) * sin(p.z * 2.2 + uTime * 0.75);
+    float b = sin(p.x * 4.8 - uTime * 1.9 + p.z * 3.2) * cos(p.y * 4.4 + uTime * 1.65) * 0.48;
+    float c = cos((p.x + p.y + p.z) * 6.8 - uTime * 2.9) * 0.22;
     return a + b + c;
   }
 
   void main() {
     vec3 dir = normalize(position);
-    float n = liquidNoise(dir * (1.25 + uMid * 0.85));
-    float spike = sin(dir.y * 9.0 + uTime * 3.2) * cos(dir.x * 8.0 - uTime * 2.5) * uTreble * 0.16;
-    float disp = n * (0.14 + uBass * 0.42) + spike;
+    float n = plasmaNoise(dir * (1.2 + uMid * 0.8 + uWarp * 0.25));
+    float spike = sin(dir.y * 9.5 + uTime * 3.3) * cos(dir.x * 8.5 - uTime * 2.6) * uTreble * 0.17;
+    float disp = n * (0.12 + uBass * 0.36) * (0.55 + uWarp * 0.35) + spike;
 
     vec3 displaced = position + normal * disp;
     vDisplacement = disp;
@@ -57,45 +53,47 @@ const ORB_FRAGMENT_SHADER = /* glsl */ `
   uniform float uBass;
   uniform float uMid;
   uniform float uTreble;
+  uniform float uWarp;
 
   varying vec3 vNormal;
   varying vec3 vWorldPos;
   varying float vDisplacement;
 
   void main() {
-    // Recompute crisp faceted/liquid normal via screen-space derivatives
     vec3 dpdx = dFdx(vWorldPos);
     vec3 dpdy = dFdy(vWorldPos);
     vec3 geoNormal = normalize(cross(dpdx, dpdy));
-    vec3 N = normalize(mix(normalize(vNormal), geoNormal, 0.72));
+    vec3 N = normalize(mix(normalize(vNormal), geoNormal, 0.74));
     vec3 V = normalize(cameraPosition - vWorldPos);
     vec3 R = reflect(-V, N);
 
-    // Procedural studio chrome reflection bands
-    float studioHorizon = smoothstep(-0.25, 0.35, R.y);
-    float lightStrip1 = pow(max(dot(R, normalize(vec3(0.6, 0.8, 0.4))), 0.0), 14.0);
-    float lightStrip2 = pow(max(dot(R, normalize(vec3(-0.7, -0.2, 0.7))), 0.0), 10.0);
+    // Liquid-chrome studio reflection bands
+    float studioHorizon = smoothstep(-0.28, 0.38, R.y);
+    float specBandA = pow(max(dot(R, normalize(vec3(0.62, 0.82, 0.4))), 0.0), 14.0);
+    float specBandB = pow(max(dot(R, normalize(vec3(-0.72, -0.25, 0.7))), 0.0), 10.0);
 
-    vec3 darkChrome = vec3(0.08, 0.09, 0.11);
-    vec3 brightChrome = vec3(0.86, 0.87, 0.84);
-    vec3 chrome = mix(darkChrome, brightChrome, studioHorizon * 0.82);
+    vec3 darkChrome = vec3(0.075, 0.082, 0.10);
+    vec3 brightChrome = vec3(0.88, 0.89, 0.86);
+    vec3 chrome = mix(darkChrome, brightChrome, studioHorizon * 0.84);
 
-    // Safety Orange bass energy + Phosphor Green treble sheen
-    float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.8);
-    vec3 orangeAccent = vec3(1.0, 0.30, 0.0);
-    vec3 phosphorAccent = vec3(0.0, 0.90, 0.60);
+    // Safety Orange (#FF4D00) Plasma Rim & Sub-Bass Veins + Phosphor (#00E599) Treble Glint
+    float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.6);
+    vec3 safetyOrange = vec3(1.0, 0.302, 0.0);
+    vec3 phosphor = vec3(0.0, 0.898, 0.6);
+
+    float plasmaVeins = smoothstep(0.08, 0.42, vDisplacement);
 
     vec3 col = chrome;
-    col += vec3(1.0, 0.96, 0.90) * lightStrip1 * (0.9 + uTreble * 0.6);
-    col += phosphorAccent * lightStrip2 * (0.35 + uMid * 0.9);
-    col += orangeAccent * fresnel * (0.55 + uBass * 1.45);
-    col += orangeAccent * smoothstep(0.12, 0.42, vDisplacement) * (0.25 + uBass * 0.7);
+    col += vec3(1.0, 0.96, 0.90) * specBandA * (0.9 + uTreble * 0.65);
+    col += phosphor * specBandB * (0.38 + uMid * 0.95);
+    col += safetyOrange * fresnel * (0.62 + uBass * 1.45 + uWarp * 0.25);
+    col += safetyOrange * plasmaVeins * (0.3 + uBass * 0.85);
 
     gl_FragColor = vec4(col, 1.0);
   }
 `;
 
-function LiquidChromeOrb({ perf }: { perf: PerformanceTier }) {
+function LiquidChromePlasmaOrb({ perf }: { perf: PerformanceTier }) {
   const orbRef = useRef<THREE.Mesh>(null);
   const ringARef = useRef<THREE.Mesh>(null);
   const ringBRef = useRef<THREE.Mesh>(null);
@@ -111,19 +109,20 @@ function LiquidChromeOrb({ perf }: { perf: PerformanceTier }) {
         uBass: { value: 0 },
         uMid: { value: 0 },
         uTreble: { value: 0 },
+        uWarp: { value: 1.5 },
       },
     });
 
-    const torus = new THREE.TorusGeometry(1.88, 0.014, 12, 96);
+    const torus = new THREE.TorusGeometry(1.88, 0.015, 12, 96);
     const rMatA = new THREE.MeshBasicMaterial({
       color: '#FF4D00',
       transparent: true,
-      opacity: 0.7,
+      opacity: 0.78,
     });
     const rMatB = new THREE.MeshBasicMaterial({
       color: '#00E599',
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.56,
     });
 
     return {
@@ -158,12 +157,12 @@ function LiquidChromeOrb({ perf }: { perf: PerformanceTier }) {
       fft.treble,
       dt * 14
     );
+    orbMat.uniforms.uWarp.value = THREE.MathUtils.lerp(orbMat.uniforms.uWarp.value, fft.warp, dt * 10);
 
     if (orbRef.current) {
       orbRef.current.rotation.y += dt * (0.28 + fft.mid * 0.65);
-      orbRef.current.rotation.x = Math.sin(t * 0.5) * 0.25;
-      const scale = 1 + fft.bass * 0.14;
-      orbRef.current.scale.setScalar(scale);
+      orbRef.current.rotation.x = Math.sin(t * 0.52) * 0.25;
+      orbRef.current.scale.setScalar(1 + fft.bass * 0.13);
     }
 
     if (ringARef.current) {
@@ -181,7 +180,7 @@ function LiquidChromeOrb({ perf }: { perf: PerformanceTier }) {
 
   return (
     <>
-      <color attach="background" args={['#0C0C0D']} />
+      <color attach="background" args={['#0B0B0D']} />
       <mesh ref={orbRef} geometry={orbGeo} material={orbMat} />
       <mesh ref={ringARef} geometry={ringGeo} material={ringMatA} />
       <mesh ref={ringBRef} geometry={ringGeo} material={ringMatB} />
@@ -189,15 +188,15 @@ function LiquidChromeOrb({ perf }: { perf: PerformanceTier }) {
   );
 }
 
-interface RotaryDialProps {
+interface RotaryKnobProps {
   label: string;
-  value: number; // 0..1
+  value: number;
   displayValue: string;
   accent: string;
   onChange: (next: number) => void;
 }
 
-function RotaryDial({ label, value, displayValue, accent, onChange }: RotaryDialProps) {
+function RotaryKnob({ label, value, displayValue, accent, onChange }: RotaryKnobProps) {
   const dragRef = useRef<{ active: boolean; startY: number; startVal: number; lastTick: number }>({
     active: false,
     startY: 0,
@@ -212,7 +211,7 @@ function RotaryDial({ label, value, displayValue, accent, onChange }: RotaryDial
 
   const commitValue = (raw: number) => {
     const clamped = Math.max(0, Math.min(1, raw));
-    if (Math.abs(clamped - dragRef.current.lastTick) >= 0.07) {
+    if (Math.abs(clamped - dragRef.current.lastTick) >= 0.065) {
       soundEngine.playDialTick(clamped);
       dragRef.current.lastTick = clamped;
     }
@@ -256,19 +255,18 @@ function RotaryDial({ label, value, displayValue, accent, onChange }: RotaryDial
         }}
         onDoubleClick={() => {
           soundEngine.playToggle(true);
-          onChange(0.5);
+          onChange(0.55);
         }}
         title="Drag vertically or scroll to adjust (double-click to reset)"
         className="relative w-14 h-14 flex items-center justify-center cursor-ns-resize touch-none"
       >
-        {/* Radial Track SVG */}
         <svg viewBox="0 0 56 56" className="absolute inset-0 w-full h-full -rotate-[225deg]">
           <circle
             cx="28"
             cy="28"
             r="22"
             fill="none"
-            stroke="#2B2B2B"
+            stroke="#2B2B30"
             strokeWidth="3.5"
             strokeDasharray={`${arcLength} ${circumference}`}
             strokeLinecap="round"
@@ -286,19 +284,16 @@ function RotaryDial({ label, value, displayValue, accent, onChange }: RotaryDial
           />
         </svg>
 
-        {/* Machined Aluminum Rotary Knob */}
+        {/* Tactile Machined Aluminum Rotary Encoder */}
         <div
           style={{ transform: `rotate(${angleDeg}deg)` }}
-          className="relative w-9 h-9 rounded-full bg-gradient-to-b from-[#ECEBE6] to-[#C8C5BA] border border-[#121212] shadow-[0_3px_8px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.9)] flex items-start justify-center pt-1"
+          className="relative w-9 h-9 rounded-full bg-gradient-to-b from-[#ECEBE6] to-[#C6C3B8] border border-[#121212] shadow-[0_3px_8px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.92)] flex items-start justify-center pt-1"
         >
-          <span
-            className="w-1 h-2.5 rounded-full"
-            style={{ backgroundColor: accent }}
-          />
+          <span className="w-1 h-2.5 rounded-full" style={{ backgroundColor: accent }} />
         </div>
       </div>
 
-      <span className="font-mono text-[9px] font-bold tracking-[0.14em] text-[#A8A79F]">
+      <span className="font-mono text-[8.5px] font-bold tracking-[0.12em] text-[#A8A79F] text-center leading-tight">
         {label}
       </span>
       <span className="font-mono text-[10px] font-bold text-[#ECEBE6] tabular-nums">
@@ -308,7 +303,7 @@ function RotaryDial({ label, value, displayValue, accent, onChange }: RotaryDial
   );
 }
 
-export default function AudioVisualizerApp({ isActive, perf }: AudioVisualizerAppProps) {
+export default function AudioDeckApp({ isActive, perf }: AudioDeckAppProps) {
   const [isPlaying, setIsPlaying] = useState(synthEngine.getIsPlaying());
   const [preset, setPreset] = useState<SynthPresetId>(synthEngine.getPreset());
   const [sourceMode, setSourceMode] = useState<'synth' | 'custom'>(synthEngine.getSourceMode());
@@ -318,9 +313,9 @@ export default function AudioVisualizerApp({ isActive, perf }: AudioVisualizerAp
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
 
-  const [bass, setBass] = useState(0.55);
-  const [reverb, setReverb] = useState(0.35);
-  const [shaderGain, setShaderGain] = useState(0.6);
+  const [filterCutoff, setFilterCutoff] = useState(synthEngine.getFilterCutoffNorm());
+  const [bassBoost, setBassBoost] = useState(synthEngine.getBassBoostNorm());
+  const [shaderWarp, setShaderWarp] = useState(synthEngine.getShaderWarpNorm());
 
   const spectrumCanvasRef = useRef<HTMLCanvasElement>(null);
   const bassMeterRef = useRef<HTMLDivElement>(null);
@@ -328,7 +323,7 @@ export default function AudioVisualizerApp({ isActive, perf }: AudioVisualizerAp
   const trebleMeterRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Sync spectrum canvas + LED VU meters directly via rAF (zero React re-renders!)
+  // 32-Band Phosphor Spectrum Analyzer + Oscilloscope (zero React re-renders!)
   useEffect(() => {
     if (!isActive) return;
     let rafId = 0;
@@ -337,15 +332,14 @@ export default function AudioVisualizerApp({ isActive, perf }: AudioVisualizerAp
       rafId = window.requestAnimationFrame(drawSpectrum);
       const fft = synthEngine.getFrequencyTelemetry();
 
-      // Update dB band meters via DOM refs
       if (bassMeterRef.current) {
-        bassMeterRef.current.style.width = `${Math.min(100, Math.round(fft.bass * 95))}%`;
+        bassMeterRef.current.style.width = `${Math.min(100, Math.round(fft.bass * 92))}%`;
       }
       if (midMeterRef.current) {
-        midMeterRef.current.style.width = `${Math.min(100, Math.round(fft.mid * 95))}%`;
+        midMeterRef.current.style.width = `${Math.min(100, Math.round(fft.mid * 92))}%`;
       }
       if (trebleMeterRef.current) {
-        trebleMeterRef.current.style.width = `${Math.min(100, Math.round(fft.treble * 95))}%`;
+        trebleMeterRef.current.style.width = `${Math.min(100, Math.round(fft.treble * 92))}%`;
       }
 
       const canvas = spectrumCanvasRef.current;
@@ -365,8 +359,8 @@ export default function AudioVisualizerApp({ isActive, perf }: AudioVisualizerAp
       const h = canvas.height;
       ctx.clearRect(0, 0, w, h);
 
-      // Subtle hardware gridlines
-      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+      // Subtle OLED gridlines
+      ctx.strokeStyle = 'rgba(0, 229, 153, 0.08)';
       ctx.lineWidth = 1;
       for (let g = 1; g < 4; g++) {
         const y = Math.round((h / 4) * g);
@@ -376,31 +370,40 @@ export default function AudioVisualizerApp({ isActive, perf }: AudioVisualizerAp
         ctx.stroke();
       }
 
-      // 44 kinetic FFT spectrum bars
-      const bars = 44;
-      const gap = Math.max(2, Math.floor(w * 0.005));
-      const barW = Math.max(2, (w - gap * (bars - 1)) / bars);
-      const gainMult = synthEngine.getShaderGainMultiplier();
+      // 32-Band Phosphor Segmented LED Spectrum Analyzer
+      const bands = 32;
+      const gap = Math.max(2, Math.floor(w * 0.008));
+      const barW = Math.max(3, (w - gap * (bands - 1)) / bands);
+      const segRows = 10;
+      const segGap = 2 * dpr;
+      const segH = Math.max(2, (h - segGap * (segRows + 1)) / segRows);
 
-      for (let i = 0; i < bars; i++) {
-        const binIdx = Math.min(fft.bins.length - 1, Math.floor(i * 1.8));
-        const raw = (fft.bins[binIdx] / 255) * gainMult;
-        const barH = Math.max(3 * dpr, Math.min(h - 4, raw * h * 0.92));
+      for (let i = 0; i < bands; i++) {
+        const binIdx = Math.min(fft.bins.length - 1, Math.floor(i * 2.5));
+        const val = Math.min(1, (fft.bins[binIdx] / 255) * (0.75 + fft.warp * 0.35));
+        const litSegs = Math.max(1, Math.round(val * segRows));
         const x = i * (barW + gap);
-        const y = h - barH;
 
-        ctx.fillStyle = i < 10 ? '#FF4D00' : i < 28 ? '#00E599' : '#ECEBE6';
-        ctx.fillRect(x, y, barW, barH);
+        for (let s = 0; s < segRows; s++) {
+          const y = h - (s + 1) * (segH + segGap);
+          const isLit = s < litSegs;
+          if (isLit) {
+            ctx.fillStyle = s >= segRows - 2 ? '#FF4D00' : s >= segRows - 4 ? '#FFB800' : '#00E599';
+          } else {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+          }
+          ctx.fillRect(x, y, barW, segH);
+        }
       }
 
-      // Crisp waveform oscilloscope trace overlay
+      // Crisp waveform trace overlay
       ctx.beginPath();
-      ctx.strokeStyle = 'rgba(255, 184, 0, 0.72)';
-      ctx.lineWidth = 1.4 * dpr;
+      ctx.strokeStyle = 'rgba(236, 235, 230, 0.58)';
+      ctx.lineWidth = 1.25 * dpr;
       const slice = w / fft.waveform.length;
       for (let i = 0; i < fft.waveform.length; i++) {
         const v = (fft.waveform[i] - 128) / 128;
-        const y = h * 0.5 + v * h * 0.36;
+        const y = h * 0.5 + v * h * 0.34;
         if (i === 0) ctx.moveTo(0, y);
         else ctx.lineTo(i * slice, y);
       }
@@ -431,24 +434,29 @@ export default function AudioVisualizerApp({ isActive, perf }: AudioVisualizerAp
 
   const handleFileUpload = async (file: File | undefined) => {
     if (!file) return;
-    setUploadStatus('DECODING AUDIO STREAM...');
+    setUploadStatus('DECODING LOCAL AUDIO STREAM...');
     try {
       const info = await synthEngine.loadCustomFile(file);
       setCustomFileName(info.name);
       setSourceMode('custom');
       setIsPlaying(true);
-      setUploadStatus(`LOADED // ${Math.round(info.duration)}s LOOP`);
-      soundEngine.playTelemetryPing();
+      setUploadStatus(`LOADED // ${Math.round(info.duration)}s LOOP ACTIVE`);
+      soundEngine.playSuccessChime();
     } catch {
-      setUploadStatus('ERR: UNSUPPORTED AUDIO FORMAT');
+      soundEngine.playErrorChime();
+      setUploadStatus('ERR: UNSUPPORTED .MP3 / .WAV STREAM');
     }
   };
 
   const activePresetMeta = SYNTH_PRESETS.find((p) => p.id === preset) || SYNTH_PRESETS[0];
+  const cutoffHz = synthEngine.getCutoffHz();
+  const cutoffLabel = cutoffHz >= 1000 ? `${(cutoffHz / 1000).toFixed(1)}kHz` : `${cutoffHz}Hz`;
+  const bassDb = synthEngine.getBassBoostDb();
+  const warpVal = synthEngine.getShaderWarpMultiplier();
 
   return (
     <div
-      className="flex flex-col h-full w-full bg-[#131314] text-[#ECEBE6] overflow-y-auto hw-scroll-dark"
+      className="flex flex-col h-full w-full bg-[#131315] text-[#ECEBE6] overflow-y-auto hw-scroll-dark"
       onDragOver={(e) => {
         e.preventDefault();
         setIsDraggingFile(true);
@@ -462,7 +470,7 @@ export default function AudioVisualizerApp({ isActive, perf }: AudioVisualizerAp
       }}
     >
       {/* Top OP-1 Style OLED Deck Strip */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-[#1A1A1C] border-b border-[#2B2B2E] font-mono text-[10px]">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-[#1A1A1D] border-b border-[#2B2B30] font-mono text-[10px]">
         <div className="flex items-center gap-2 min-w-0">
           <Disc3
             className={`w-3.5 h-3.5 text-[#FF4D00] shrink-0 ${isPlaying ? 'animate-spin' : ''}`}
@@ -471,18 +479,18 @@ export default function AudioVisualizerApp({ isActive, perf }: AudioVisualizerAp
           <span className="font-bold tracking-[0.14em] truncate">
             {sourceMode === 'custom' && customFileName
               ? `FILE // ${customFileName}`
-              : activePresetMeta.name}
+              : `${activePresetMeta.code}. ${activePresetMeta.name}`}
           </span>
         </div>
         <div className="flex items-center gap-2.5 shrink-0">
           <span className="text-[#00E599]">
-            {sourceMode === 'custom' ? 'CUSTOM WAV/MP3' : `${activePresetMeta.bpm} BPM · ${activePresetMeta.keyLabel}`}
+            {sourceMode === 'custom'
+              ? 'LOCAL .MP3/.WAV'
+              : `${activePresetMeta.bpm} BPM · ${activePresetMeta.keyLabel}`}
           </span>
           <span
             className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
-              isPlaying
-                ? 'bg-[#FF4D00] text-[#121212]'
-                : 'bg-[#28282B] text-[#8E8D86]'
+              isPlaying ? 'bg-[#FF4D00] text-[#121212]' : 'bg-[#28282D] text-[#8E8D86]'
             }`}
           >
             {isPlaying ? 'DSP LIVE' : 'STANDBY'}
@@ -490,61 +498,61 @@ export default function AudioVisualizerApp({ isActive, perf }: AudioVisualizerAp
         </div>
       </div>
 
-      {/* Main Split: 3D Liquid-Chrome GLSL Visualizer + Hardware Control Deck */}
+      {/* Main Split: 3D Liquid-Chrome Plasma Orb + OP-1 Tactile Control Surface */}
       <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12">
-        {/* Left: GLSL Visualizer + Kinetic Spectrum Bar Bay */}
-        <div className="lg:col-span-7 flex flex-col border-b lg:border-b-0 lg:border-r border-[#29292C] bg-[#0C0C0D]">
+        {/* Left: GLSL Visualizer + 32-Band Phosphor Spectrum */}
+        <div className="lg:col-span-7 flex flex-col border-b lg:border-b-0 lg:border-r border-[#29292E] bg-[#0B0B0D]">
           <div className="relative flex-1 min-h-[210px]">
-            <WebGLErrorBoundary moduleName="SYNTH-DECK.FM">
+            <WebGLErrorBoundary moduleName="OP-DECK.FM">
               <Canvas
                 dpr={perf.dpr}
                 frameloop={isActive ? 'always' : 'never'}
                 camera={{ position: [0, 0, 4.35], fov: 42 }}
                 gl={{ antialias: true, powerPreference: 'high-performance' }}
               >
-                <LiquidChromeOrb perf={perf} />
+                <LiquidChromePlasmaOrb perf={perf} />
               </Canvas>
             </WebGLErrorBoundary>
 
-            {/* Overlay Band Telemetry Meters */}
+            {/* Real-Time Band VU Meters */}
             <div className="pointer-events-none absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 font-mono text-[9px]">
-              <div className="flex items-center gap-2 rounded bg-[#121212]/80 border border-[#2C2C2E] px-2 py-1">
-                <span className="text-[#FF4D00]">LOW</span>
-                <div className="w-10 h-1.5 bg-[#232325] rounded-full overflow-hidden">
+              <div className="flex items-center gap-2 rounded bg-[#121214]/82 border border-[#2C2C32] px-2 py-1">
+                <span className="text-[#FF4D00]">SUB</span>
+                <div className="w-9 h-1.5 bg-[#232327] rounded-full overflow-hidden">
                   <div ref={bassMeterRef} className="h-full bg-[#FF4D00]" style={{ width: '10%' }} />
                 </div>
                 <span className="text-[#00E599]">MID</span>
-                <div className="w-10 h-1.5 bg-[#232325] rounded-full overflow-hidden">
+                <div className="w-9 h-1.5 bg-[#232327] rounded-full overflow-hidden">
                   <div ref={midMeterRef} className="h-full bg-[#00E599]" style={{ width: '10%' }} />
                 </div>
                 <span className="text-[#ECEBE6]">HI</span>
-                <div className="w-10 h-1.5 bg-[#232325] rounded-full overflow-hidden">
+                <div className="w-9 h-1.5 bg-[#232327] rounded-full overflow-hidden">
                   <div ref={trebleMeterRef} className="h-full bg-[#ECEBE6]" style={{ width: '10%' }} />
                 </div>
               </div>
 
-              <span className="hidden sm:inline-block rounded bg-[#121212]/80 border border-[#2C2C2E] px-2 py-1 text-[#9E9D95]">
-                FFT 256 // GLSL RAY-CHROME
+              <span className="hidden sm:inline-block rounded bg-[#121214]/82 border border-[#2C2C32] px-2 py-1 text-[#9E9D95]">
+                FFT 32-BAND // LIQUID CHROME
               </span>
             </div>
 
             {isDraggingFile && (
-              <div className="absolute inset-2 rounded-lg border-2 border-dashed border-[#FF4D00] bg-[#121212]/85 flex items-center justify-center font-mono text-xs font-bold text-[#FF4D00]">
-                DROP .MP3 / .WAV TO ROUTE INTO FFT SHADER
+              <div className="absolute inset-2 rounded-lg border-2 border-dashed border-[#FF4D00] bg-[#121212]/88 flex items-center justify-center font-mono text-xs font-bold text-[#FF4D00] text-center p-4">
+                DROP .MP3 / .WAV FILE TO ROUTE INTO FFT SHADER
               </div>
             )}
           </div>
 
-          {/* Kinetic 44-Band Spectrum + Oscilloscope Canvas */}
-          <div className="shrink-0 h-20 bg-[#101012] border-t border-[#242427] p-2">
+          {/* 32-Band Phosphor Spectrum Analyzer */}
+          <div className="shrink-0 h-24 bg-[#0E0E10] border-t border-[#242429] p-2">
             <canvas ref={spectrumCanvasRef} className="w-full h-full block" />
           </div>
         </div>
 
-        {/* Right: Teenage Engineering OP-1 Style Tactile Control Surface */}
-        <div className="lg:col-span-5 flex flex-col justify-between gap-3 p-3.5 bg-[#18181A]">
-          {/* Transport + Upload Bar */}
+        {/* Right: Teenage Engineering OP-1 Style Hardware Deck */}
+        <div className="lg:col-span-5 flex flex-col justify-between gap-3 p-3.5 bg-[#18181B]">
           <div className="space-y-2.5">
+            {/* Transport + Local Audio Loader */}
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
@@ -555,17 +563,21 @@ export default function AudioVisualizerApp({ isActive, perf }: AudioVisualizerAp
                     : 'bg-[#FF4D00] border-[#FF4D00] text-[#121212]'
                 }`}
               >
-                {isPlaying ? <Square className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current" />}
+                {isPlaying ? (
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                ) : (
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                )}
                 {isPlaying ? 'STOP DECK' : 'PLAY SYNTH'}
               </button>
 
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="hw-btn flex items-center justify-center gap-1.5 rounded-lg py-2.5 px-3 bg-[#232326] hover:border-[#00E599] border border-[#36363A] font-mono text-[10px] font-bold tracking-wider text-[#ECEBE6] cursor-pointer"
+                className="hw-btn flex items-center justify-center gap-1.5 rounded-lg py-2.5 px-3 bg-[#232327] hover:border-[#00E599] border border-[#36363D] font-mono text-[10px] font-bold tracking-wider text-[#ECEBE6] cursor-pointer"
               >
                 <Upload className="w-3.5 h-3.5 text-[#00E599]" />
-                LOAD .MP3/.WAV
+                DROP .MP3/.WAV
               </button>
               <input
                 ref={fileInputRef}
@@ -580,22 +592,22 @@ export default function AudioVisualizerApp({ isActive, perf }: AudioVisualizerAp
             </div>
 
             {uploadStatus && (
-              <div className="rounded bg-[#121214] border border-[#2C2C30] px-2.5 py-1.5 font-mono text-[10px] text-[#00E599]">
+              <div className="rounded bg-[#121214] border border-[#2C2C32] px-2.5 py-1.5 font-mono text-[10px] text-[#00E599]">
                 {uploadStatus}
               </div>
             )}
 
-            {/* Procedural Synth Preset Chiclet Bank */}
+            {/* 3 Procedural Web Audio Track Cartridges */}
             <div>
               <div className="flex items-center justify-between mb-1.5 font-mono text-[9px] tracking-[0.16em] text-[#8E8D86]">
                 <span className="inline-flex items-center gap-1">
                   <Waves className="w-3 h-3 text-[#FF4D00]" />
-                  PROCEDURAL DSP PRESETS
+                  PROCEDURAL TRACK DECK
                 </span>
-                <span>ZERO EXTERNAL MP3</span>
+                <span>WEB AUDIO API</span>
               </div>
               <div className="space-y-1.5">
-                {SYNTH_PRESETS.map((item, idx) => {
+                {SYNTH_PRESETS.map((item) => {
                   const active = sourceMode === 'synth' && preset === item.id;
                   return (
                     <button
@@ -605,18 +617,16 @@ export default function AudioVisualizerApp({ isActive, perf }: AudioVisualizerAp
                       className={`hw-btn w-full text-left rounded-lg border px-2.5 py-2 transition-colors cursor-pointer ${
                         active
                           ? 'bg-[#ECEBE6] border-[#FF4D00] text-[#121212]'
-                          : 'bg-[#202023] border-[#303034] text-[#DCDAD2] hover:border-[#55555A]'
+                          : 'bg-[#202024] border-[#303036] text-[#DCDAD2] hover:border-[#55555E]'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono text-[10px] font-bold tracking-wider">
-                          0{idx + 1} // {item.name}
+                          {item.code}. {item.name}
                         </span>
                         <span
-                          className={`h-2 w-2 rounded-full ${
-                            active
-                              ? 'bg-[#FF4D00] shadow-[0_0_8px_#FF4D00]'
-                              : 'bg-[#3C3C40]'
+                          className={`h-2 w-2 rounded-full shrink-0 ${
+                            active ? 'bg-[#FF4D00] shadow-[0_0_8px_#FF4D00]' : 'bg-[#3C3C42]'
                           }`}
                         />
                       </div>
@@ -634,41 +644,41 @@ export default function AudioVisualizerApp({ isActive, perf }: AudioVisualizerAp
             </div>
           </div>
 
-          {/* 3 Machined Hardware Rotary Encoders */}
-          <div className="rounded-xl bg-[#121214] border border-[#2B2B2E] p-3">
+          {/* 3 Interactive Draggable Rotary Knobs */}
+          <div className="rounded-xl bg-[#121214] border border-[#2B2B31] p-3">
             <div className="flex items-center justify-between mb-2.5 font-mono text-[9px] tracking-[0.16em] text-[#7D7C76]">
-              <span>DSP ROTARY ENCODERS</span>
-              <span>DRAG ↑↓</span>
+              <span>ROTARY ENCODERS</span>
+              <span>DRAG ↑↓ / SCROLL</span>
             </div>
             <div className="grid grid-cols-3 gap-2">
-              <RotaryDial
-                label="BASS"
-                value={bass}
-                displayValue={`${(-6 + bass * 20 >= 0 ? '+' : '')}${(-6 + bass * 20).toFixed(1)}dB`}
-                accent="#FF4D00"
-                onChange={(val) => {
-                  setBass(val);
-                  synthEngine.setBass(val);
-                }}
-              />
-              <RotaryDial
-                label="REVERB"
-                value={reverb}
-                displayValue={`${Math.round(reverb * 100)}%`}
+              <RotaryKnob
+                label="FILTER CUTOFF"
+                value={filterCutoff}
+                displayValue={cutoffLabel}
                 accent="#00E599"
                 onChange={(val) => {
-                  setReverb(val);
-                  synthEngine.setReverb(val);
+                  setFilterCutoff(val);
+                  synthEngine.setFilterCutoff(val);
                 }}
               />
-              <RotaryDial
-                label="SHADER"
-                value={shaderGain}
-                displayValue={`${(0.45 + shaderGain * 1.95).toFixed(2)}x`}
+              <RotaryKnob
+                label="BASS BOOST"
+                value={bassBoost}
+                displayValue={`${bassDb >= 0 ? '+' : ''}${bassDb.toFixed(1)}dB`}
+                accent="#FF4D00"
+                onChange={(val) => {
+                  setBassBoost(val);
+                  synthEngine.setBassBoost(val);
+                }}
+              />
+              <RotaryKnob
+                label="SHADER WARP"
+                value={shaderWarp}
+                displayValue={`${warpVal.toFixed(2)}x`}
                 accent="#FFB800"
                 onChange={(val) => {
-                  setShaderGain(val);
-                  synthEngine.setShaderGain(val);
+                  setShaderWarp(val);
+                  synthEngine.setShaderWarp(val);
                 }}
               />
             </div>

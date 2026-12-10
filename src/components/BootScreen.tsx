@@ -10,59 +10,60 @@ interface BootScreenProps {
 
 interface BootLogLine {
   atMs: number;
-  tag: string;
+  addr: string;
   text: string;
   status: string;
-  tone: 'phosphor' | 'orange' | 'neutral';
+  tone: 'orange' | 'phosphor' | 'neutral';
 }
 
 const BOOT_SEQUENCE: BootLogLine[] = [
   {
-    atMs: 80,
-    tag: '0x001',
-    text: 'OPEK-OS KERNEL v4.2 // BANYUWANGI_NODE',
-    status: 'BOOT',
+    atMs: 70,
+    addr: '0x001',
+    text: 'OPEK-OS KERNEL v4.2.6 // NODE: BANYUWANGI_ID',
+    status: 'INIT',
     tone: 'orange',
   },
   {
-    atMs: 260,
-    tag: '0x014',
-    text: 'WEBGL2: OK [ADAPTIVE GPU TIER ENGAGED]',
-    status: 'OK',
+    atMs: 280,
+    addr: '0x01C',
+    text: 'CPU: APPLE_SILICON / WEBGL2_OK',
+    status: 'PASS',
     tone: 'phosphor',
   },
   {
-    atMs: 510,
-    tag: '0x02A',
-    text: 'AUDIO_DSP: READY [WEB AUDIO SYNTH ENGINE]',
+    atMs: 540,
+    addr: '0x038',
+    text: 'DSP_SYNTH: INITIALIZED [PROC_AUDIO_BUS]',
     status: 'READY',
     tone: 'phosphor',
   },
   {
-    atMs: 790,
-    tag: '0x04F',
-    text: 'GIS_SAT_LINK: SYNCED [8°03\'S 114°14\'E // IJEN]',
+    atMs: 820,
+    addr: '0x064',
+    text: 'SAT_TELEMETRY: -8.2162°, 114.3725° [IJEN_LOCK]',
     status: 'SYNCED',
     tone: 'phosphor',
   },
   {
-    atMs: 1050,
-    tag: '0x07C',
-    text: 'MOUNTING SPATIAL COMMAND WORKSPACE...',
-    status: '100%',
+    atMs: 1120,
+    addr: '0x09F',
+    text: 'MOUNTING TACTILE SPATIAL DESKTOP [6 MODULES]...',
+    status: 'OK',
     tone: 'neutral',
   },
 ];
 
 export default function BootScreen({ onComplete }: BootScreenProps) {
   const [visibleCount, setVisibleCount] = useState(1);
-  const [progress, setProgress] = useState(8);
+  const [progress, setProgress] = useState(6);
   const [unlocking, setUnlocking] = useState(false);
 
   const rootRef = useRef<HTMLDivElement>(null);
-  const topCurtainRef = useRef<HTMLDivElement>(null);
-  const bottomCurtainRef = useRef<HTMLDivElement>(null);
+  const topBezelRef = useRef<HTMLDivElement>(null);
+  const bottomBezelRef = useRef<HTMLDivElement>(null);
   const consoleRef = useRef<HTMLDivElement>(null);
+  const memReadoutRef = useRef<HTMLSpanElement>(null);
   const finishedRef = useRef(false);
 
   const triggerUnlock = () => {
@@ -71,6 +72,9 @@ export default function BootScreen({ onComplete }: BootScreenProps) {
     setUnlocking(true);
     setProgress(100);
     setVisibleCount(BOOT_SEQUENCE.length);
+    if (memReadoutRef.current) {
+      memReadoutRef.current.textContent = '16384 MB // ECC OK';
+    }
 
     soundEngine.unlock();
     soundEngine.playBootRelay();
@@ -84,26 +88,26 @@ export default function BootScreen({ onComplete }: BootScreenProps) {
     if (consoleRef.current) {
       tl.to(consoleRef.current, {
         opacity: 0,
-        scale: 0.97,
-        duration: 0.22,
+        scale: 0.96,
+        duration: 0.2,
         ease: 'power2.in',
       });
     }
 
-    if (topCurtainRef.current && bottomCurtainRef.current) {
+    if (topBezelRef.current && bottomBezelRef.current) {
       tl.to(
-        topCurtainRef.current,
+        topBezelRef.current,
         {
           yPercent: -102,
-          duration: 0.44,
+          duration: 0.46,
           ease: 'expo.inOut',
         },
-        '-=0.05'
+        '-=0.04'
       ).to(
-        bottomCurtainRef.current,
+        bottomBezelRef.current,
         {
           yPercent: 102,
-          duration: 0.44,
+          duration: 0.46,
           ease: 'expo.inOut',
         },
         '<'
@@ -115,19 +119,40 @@ export default function BootScreen({ onComplete }: BootScreenProps) {
 
   useEffect(() => {
     const timers: number[] = [];
+    const startTs = performance.now();
+    let rafId = 0;
+
+    // Animated memory diagnostic counter (zero React re-renders via DOM ref)
+    const tickMem = (now: number) => {
+      if (finishedRef.current) return;
+      const elapsed = now - startTs;
+      const ratio = Math.min(1, elapsed / 1280);
+      const eased = 1 - Math.pow(1 - ratio, 2.2);
+      const mb = Math.round(64 + eased * (16384 - 64));
+      if (memReadoutRef.current) {
+        memReadoutRef.current.textContent =
+          ratio >= 0.99
+            ? '16384 MB // ECC OK'
+            : `${String(mb).padStart(5, '0')} MB TESTING...`;
+      }
+      if (ratio < 1) {
+        rafId = window.requestAnimationFrame(tickMem);
+      }
+    };
+    rafId = window.requestAnimationFrame(tickMem);
 
     BOOT_SEQUENCE.forEach((line, idx) => {
       const t = window.setTimeout(() => {
         setVisibleCount((prev) => Math.max(prev, idx + 1));
-        setProgress(Math.min(100, Math.round(((idx + 1) / BOOT_SEQUENCE.length) * 96)));
+        setProgress(Math.min(98, Math.round(((idx + 1) / BOOT_SEQUENCE.length) * 96)));
       }, line.atMs);
       timers.push(t);
     });
 
-    // Target ~1.4s total POST before curtain unlock
+    // ~1.5s hardware POST boot before split-bezel reveal
     const doneTimer = window.setTimeout(() => {
       triggerUnlock();
-    }, 1360);
+    }, 1480);
     timers.push(doneTimer);
 
     const handleKey = (e: KeyboardEvent) => {
@@ -138,6 +163,7 @@ export default function BootScreen({ onComplete }: BootScreenProps) {
     window.addEventListener('keydown', handleKey);
 
     return () => {
+      window.cancelAnimationFrame(rafId);
       timers.forEach((id) => window.clearTimeout(id));
       window.removeEventListener('keydown', handleKey);
     };
@@ -158,45 +184,65 @@ export default function BootScreen({ onComplete }: BootScreenProps) {
       }}
       className="fixed inset-0 z-[9999] flex items-center justify-center overflow-hidden select-none"
       role="status"
-      aria-label="OPEK-OS Hardware Boot Sequence"
+      aria-label="OPEK-OS Hardware BIOS POST Boot Sequence"
     >
-      {/* Split mechanical hardware curtains */}
+      {/* Split CNC Mechanical Bezel Curtains */}
       <div
-        ref={topCurtainRef}
-        className="absolute inset-x-0 top-0 h-1/2 bg-[#121212] border-b border-[#FF4D00]/40"
-      />
-      <div
-        ref={bottomCurtainRef}
-        className="absolute inset-x-0 bottom-0 h-1/2 bg-[#121212] border-t border-[#262626]"
-      />
+        ref={topBezelRef}
+        className="absolute inset-x-0 top-0 h-1/2 bg-[#111113] border-b border-[#FF4D00]/50 flex flex-col justify-between p-5"
+      >
+        <div className="flex items-center justify-between font-mono text-[9px] tracking-[0.22em] text-[#565550]">
+          <span>BIOS // OPEK-FIELD-ROM</span>
+          <span>BANYUWANGI_ID · UTC+7</span>
+        </div>
+        <div className="h-[1px] w-full bg-gradient-to-r from-transparent via-[#FF4D00]/45 to-transparent" />
+      </div>
 
-      {/* Center BIOS POST Bezel */}
+      <div
+        ref={bottomBezelRef}
+        className="absolute inset-x-0 bottom-0 h-1/2 bg-[#111113] border-t border-[#26262A] flex flex-col justify-end p-5"
+      >
+        <div className="flex items-center justify-between font-mono text-[9px] tracking-[0.22em] text-[#565550]">
+          <span>CHASSIS: CNC-ALUMINUM #ECEBE6</span>
+          <span>DSP: WEB_AUDIO_API</span>
+        </div>
+      </div>
+
+      {/* Center Hardware POST Diagnostic Console */}
       <div
         ref={consoleRef}
-        className="relative z-10 w-[min(92vw,580px)] rounded-xl border border-[#2C2C2C] bg-[#161616] p-5 sm:p-6 shadow-[0_30px_80px_rgba(0,0,0,0.85)]"
+        className="relative z-10 w-[min(92vw,600px)] rounded-xl border border-[#2D2D32] bg-[#161618] p-5 sm:p-6 shadow-[0_32px_90px_rgba(0,0,0,0.9)]"
       >
-        {/* Top hardware strip */}
-        <div className="flex items-center justify-between border-b border-[#2A2A2A] pb-3 mb-4">
+        {/* Top Hardware Header */}
+        <div className="flex items-center justify-between border-b border-[#29292E] pb-3 mb-4">
           <div className="flex items-center gap-2.5">
-            <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#FF4D00] shadow-[0_0_10px_#FF4D00]" />
+            <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#FF4D00] shadow-[0_0_12px_#FF4D00]" />
             <span className="font-mono text-[11px] font-bold tracking-[0.18em] text-[#ECEBE6]">
               OPEK-OS // HARDWARE POST
             </span>
           </div>
           <span className="font-mono text-[10px] tracking-[0.14em] text-[#00E599] tabular-nums">
-            REV 4.2.0-BWI
+            KERNEL v4.2.6
           </span>
         </div>
 
-        {/* POST Telemetry Stream */}
-        <div className="space-y-2 font-mono text-[11px] sm:text-xs min-h-[148px]">
+        {/* Animated Memory Check Strip */}
+        <div className="mb-3.5 rounded-md bg-[#101012] border border-[#252529] px-3 py-2 flex items-center justify-between font-mono text-[10px] tabular-nums">
+          <span className="text-[#888780]">UNIFIED MEMORY DIAGNOSTIC</span>
+          <span ref={memReadoutRef} className="font-bold text-[#00E599]">
+            00640 MB TESTING...
+          </span>
+        </div>
+
+        {/* Monospace Diagnostic Stream */}
+        <div className="space-y-2 font-mono text-[11px] sm:text-xs min-h-[150px]">
           {BOOT_SEQUENCE.slice(0, visibleCount).map((line) => (
             <div
-              key={line.tag}
-              className="flex items-center justify-between gap-2 text-[#D5D4CE]"
+              key={line.addr}
+              className="flex items-center justify-between gap-2 text-[#D8D7D0]"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="text-[#66655F] shrink-0">{line.tag}</span>
+                <span className="text-[#66655F] shrink-0">{line.addr}</span>
                 <span className="truncate">{line.text}</span>
               </div>
               <span
@@ -214,13 +260,16 @@ export default function BootScreen({ onComplete }: BootScreenProps) {
           ))}
         </div>
 
-        {/* Segmented LED Hardware Progress Bar */}
-        <div className="mt-5 pt-4 border-t border-[#262626]">
+        {/* Segmented LED Progress Bar */}
+        <div className="mt-5 pt-4 border-t border-[#27272C]">
           <div className="flex items-center justify-between mb-2 font-mono text-[10px] tracking-widest text-[#8B8A84]">
-            <span>KERNEL INTEGRITY CHECK</span>
+            <span>SPATIAL KERNEL HANDSHAKE</span>
             <span className="text-[#ECEBE6] tabular-nums">{progress}%</span>
           </div>
-          <div className="grid grid-cols-24 gap-1">
+          <div
+            className="grid gap-1"
+            style={{ gridTemplateColumns: `repeat(${segments}, minmax(0, 1fr))` }}
+          >
             {Array.from({ length: segments }).map((_, i) => {
               const active = i < filledSegments;
               const isHot = i >= segments - 4;
@@ -233,10 +282,10 @@ export default function BootScreen({ onComplete }: BootScreenProps) {
                       ? isHot
                         ? '#FF4D00'
                         : '#00E599'
-                      : '#242424',
+                      : '#242428',
                     boxShadow: active
                       ? isHot
-                        ? '0 0 8px rgba(255,77,0,0.6)'
+                        ? '0 0 8px rgba(255,77,0,0.65)'
                         : '0 0 6px rgba(0,229,153,0.45)'
                       : 'none',
                   }}
@@ -251,7 +300,7 @@ export default function BootScreen({ onComplete }: BootScreenProps) {
               onClick={triggerUnlock}
               className="text-[#FF4D00] hover:text-[#ECEBE6] transition-colors cursor-pointer"
             >
-              [TAP / ENTER TO UNLOCK]
+              [TAP / ENTER TO ENGAGE]
             </button>
           </div>
         </div>

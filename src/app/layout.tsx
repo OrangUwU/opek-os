@@ -18,39 +18,47 @@ const jetbrainsMono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://portfolioopek.vercel.app'),
-  title: 'OPEK-OS // Spatial Command Workspace — Achmad Taufiqur Rachman',
+  title: 'OPEK-OS // Tactile Spatial Desktop — Achmad Taufiqur Rachman',
   description:
-    'Tactile Swiss-Industrial Web Desktop OS fusing a real-time 3D Kawah Ijen GIS telemetry twin, audio-reactive Web Audio GLSL synth deck, live AVELORA event stage visualizer, and engineering command console.',
+    'Flagship tactile web operating system (OPEK-OS v4.2.6) engineered by Achmad Taufiqur Rachman (Taufiq // Opek) — featuring a 3D Kawah Ijen GIS telemetry twin, audio-reactive Web Audio GLSL synth deck, AVELORA 3D stage command center, and Sobel optical portrait inspector.',
   keywords: [
     'OPEK-OS',
+    'Tactile Spatial Desktop',
     'Achmad Taufiqur Rachman',
     'Taufiq',
     'Opek',
     'OrangUwU',
     'Kawah Ijen 3D GIS',
-    'WebGL Portfolio',
+    'Smart-Node DVRP',
     'React Three Fiber',
     'GLSL Shaders',
     'Teenage Engineering UI',
+    'GSAP Draggable',
+    'Web Audio API',
     'Banyuwangi',
     'SMAN 1 Giri',
   ],
-  authors: [{ name: 'Achmad Taufiqur Rachman (Taufiq // Opek)', url: 'https://github.com/OrangUwU' }],
+  authors: [
+    {
+      name: 'Achmad Taufiqur Rachman (Taufiq // Opek)',
+      url: 'https://github.com/OrangUwU',
+    },
+  ],
   creator: 'Achmad Taufiqur Rachman',
   openGraph: {
     type: 'website',
     locale: 'en_US',
     url: 'https://portfolioopek.vercel.app',
-    siteName: 'OPEK-OS // SPATIAL COMMAND WORKSPACE',
-    title: 'OPEK-OS // Spatial Command Workspace',
+    siteName: 'OPEK-OS // TACTILE SPATIAL DESKTOP',
+    title: 'OPEK-OS // Tactile Spatial Desktop (v4.2.6)',
     description:
-      'Interactive retro-futuristic Web Desktop OS by Achmad Taufiqur Rachman — featuring 3D Kawah Ijen Geopark Telemetry, Audio-Reactive GLSL Synth Deck, and Live Event Command Center.',
+      'Interactive industrial Web OS by Achmad Taufiqur Rachman — 3D Kawah Ijen Geopark Digital Twin, OP-DECK.FM Web Audio GLSL Synth, AVELORA 3D Stage Command Center, and GLSL Optical Portrait Inspector.',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'OPEK-OS // Spatial Command Workspace',
+    title: 'OPEK-OS // Tactile Spatial Desktop',
     description:
-      'Tactile Swiss-Industrial Web Desktop OS: 3D Mt. Ijen Telemetry, Audio-Reactive GLSL Synth Lab, and AVELORA Stage Command Center.',
+      'Precision CNC-aluminum Web OS: 3D Mt. Ijen Telemetry, FFT Liquid-Chrome Synth Deck, AVELORA Stage Visualizer & Optical Sobel Inspector.',
     creator: '@okayopek',
   },
   robots: {

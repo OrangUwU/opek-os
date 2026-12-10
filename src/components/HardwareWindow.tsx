@@ -1,9 +1,15 @@
 'use client';
 
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
+import gsap from 'gsap';
+import { Draggable } from 'gsap/Draggable';
 import { Maximize2, Minimize2, Minus, X } from 'lucide-react';
 import { AppId, useOSStore, WindowState } from '@/store/osStore';
 import { soundEngine } from '@/lib/soundEngine';
+
+if (typeof window !== 'undefined') {
+  gsap.registerPlugin(Draggable);
+}
 
 interface HardwareWindowProps {
   win: WindowState;
@@ -15,7 +21,7 @@ function ScrewHead({ className = '' }: { className?: string }) {
   return (
     <svg
       viewBox="0 0 12 12"
-      className={`w-2.5 h-2.5 text-[#8E8C84] shrink-0 pointer-events-none ${className}`}
+      className={`w-2.5 h-2.5 shrink-0 pointer-events-none ${className}`}
       fill="none"
       aria-hidden="true"
     >
@@ -34,23 +40,11 @@ export default function HardwareWindow({ win, isFocused, children }: HardwareWin
   const updateWindowSize = useOSStore((s) => s.updateWindowSize);
 
   const windowRef = useRef<HTMLDivElement>(null);
-  const dragState = useRef<{
-    dragging: boolean;
-    startX: number;
-    startY: number;
-    origX: number;
-    origY: number;
-    lastX: number;
-    lastY: number;
-  }>({
-    dragging: false,
-    startX: 0,
-    startY: 0,
-    origX: 0,
-    origY: 0,
-    lastX: 0,
-    lastY: 0,
-  });
+  const headerRef = useRef<HTMLDivElement>(null);
+  const coordReadoutRef = useRef<HTMLSpanElement>(null);
+  const draggableRef = useRef<Draggable | null>(null);
+  const isMountedRef = useRef(false);
+  const prevMinimizedRef = useRef(win.isMinimized);
 
   const resizeState = useRef<{
     resizing: boolean;
@@ -66,65 +60,153 @@ export default function HardwareWindow({ win, isFocused, children }: HardwareWin
     origH: 0,
   });
 
-  const handleHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest('button')) return;
-    focusWindow(win.id);
-    if (win.isMaximized) return;
+  // Mount entrance spring animation
+  useEffect(() => {
+    const el = windowRef.current;
+    if (!el) return;
 
-    e.currentTarget.setPointerCapture(e.pointerId);
-    dragState.current = {
-      dragging: true,
-      startX: e.clientX,
-      startY: e.clientY,
-      origX: win.x,
-      origY: win.y,
-      lastX: e.clientX,
-      lastY: e.clientY,
+    const targetX = win.isMaximized ? 12 : win.x;
+    const targetY = win.isMaximized ? 48 : win.y;
+
+    if (!isMountedRef.current) {
+      isMountedRef.current = true;
+      gsap.fromTo(
+        el,
+        { x: targetX, y: targetY + 18, scale: 0.94, opacity: 0 },
+        {
+          x: targetX,
+          y: targetY,
+          scale: 1,
+          opacity: 1,
+          duration: 0.34,
+          ease: 'back.out(1.2)',
+        }
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // GSAP Draggable spatial binding (zero React re-renders during drag)
+  useEffect(() => {
+    const el = windowRef.current;
+    const trigger = headerRef.current;
+    if (!el || !trigger) return;
+
+    if (win.isMaximized) {
+      draggableRef.current?.kill();
+      draggableRef.current = null;
+      gsap.to(el, {
+        x: 12,
+        y: 48,
+        duration: 0.28,
+        ease: 'power3.out',
+      });
+      return;
+    }
+
+    let lastSoundX = win.x;
+    let lastSoundY = win.y;
+
+    const [instance] = Draggable.create(el, {
+      trigger,
+      type: 'x,y',
+      allowContextMenu: true,
+      dragClickables: false,
+      bounds: {
+        minX: -win.width + 180,
+        maxX: Math.max(40, window.innerWidth - 180),
+        minY: 44,
+        maxY: Math.max(64, window.innerHeight - 134),
+      },
+      onPress() {
+        focusWindow(win.id);
+        lastSoundX = Number(gsap.getProperty(el, 'x'));
+        lastSoundY = Number(gsap.getProperty(el, 'y'));
+      },
+      onDrag() {
+        const curX = Math.round(this.x);
+        const curY = Math.round(this.y);
+        const dist = Math.hypot(curX - lastSoundX, curY - lastSoundY);
+        if (dist > 14) {
+          soundEngine.playFaderSlide(dist);
+          lastSoundX = curX;
+          lastSoundY = curY;
+        }
+        if (coordReadoutRef.current) {
+          coordReadoutRef.current.textContent = `${win.width}×${win.height}PX · X:${curX} Y:${curY}`;
+        }
+      },
+      onDragEnd() {
+        updateWindowPosition(win.id, Math.round(this.x), Math.round(this.y));
+      },
+    });
+
+    draggableRef.current = instance;
+
+    return () => {
+      instance.kill();
+      draggableRef.current = null;
     };
-  };
+  }, [win.id, win.isMaximized, win.width, focusWindow, updateWindowPosition]);
 
-  const handleHeaderPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragState.current.dragging) return;
-    const dx = e.clientX - dragState.current.startX;
-    const dy = e.clientY - dragState.current.startY;
-
-    const stepDist = Math.hypot(
-      e.clientX - dragState.current.lastX,
-      e.clientY - dragState.current.lastY
-    );
-    if (stepDist > 10) {
-      soundEngine.playFaderSlide(stepDist);
-      dragState.current.lastX = e.clientX;
-      dragState.current.lastY = e.clientY;
+  // Smoothly animate programmatic x/y changes (Arrange Windows, Center, Reset Layout)
+  useEffect(() => {
+    const el = windowRef.current;
+    if (!el || !isMountedRef.current || win.isMaximized || win.isMinimized) return;
+    const curX = Number(gsap.getProperty(el, 'x'));
+    const curY = Number(gsap.getProperty(el, 'y'));
+    if (Math.abs(curX - win.x) > 1 || Math.abs(curY - win.y) > 1) {
+      gsap.to(el, {
+        x: win.x,
+        y: win.y,
+        duration: 0.34,
+        ease: 'power3.out',
+        onComplete: () => {
+          draggableRef.current?.update();
+        },
+      });
     }
+  }, [win.x, win.y, win.isMaximized, win.isMinimized]);
 
-    const maxX = Math.max(24, window.innerWidth - 160);
-    const maxY = Math.max(60, window.innerHeight - 130);
-    const nextX = Math.max(-win.width + 160, Math.min(maxX, dragState.current.origX + dx));
-    const nextY = Math.max(44, Math.min(maxY, dragState.current.origY + dy));
+  // Minimize-to-dock spring physics
+  useEffect(() => {
+    const el = windowRef.current;
+    if (!el) return;
+    if (prevMinimizedRef.current === win.isMinimized) return;
+    prevMinimizedRef.current = win.isMinimized;
 
-    if (windowRef.current) {
-      windowRef.current.style.transform = `translate3d(${nextX}px, ${nextY}px, 0)`;
+    const targetX = win.isMaximized ? 12 : win.x;
+    const targetY = win.isMaximized ? 48 : win.y;
+
+    if (win.isMinimized) {
+      const dockX = window.innerWidth / 2 - win.width * 0.16;
+      const dockY = window.innerHeight - 64;
+      gsap.to(el, {
+        x: dockX,
+        y: dockY,
+        scale: 0.24,
+        opacity: 0,
+        duration: 0.32,
+        ease: 'power3.in',
+      });
+    } else {
+      gsap.fromTo(
+        el,
+        { scale: 0.28, opacity: 0 },
+        {
+          x: targetX,
+          y: targetY,
+          scale: 1,
+          opacity: 1,
+          duration: 0.42,
+          ease: 'back.out(1.25)',
+          onComplete: () => {
+            draggableRef.current?.update();
+          },
+        }
+      );
     }
-  };
-
-  const handleHeaderPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragState.current.dragging) return;
-    dragState.current.dragging = false;
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {
-      // Ignore if capture already released
-    }
-
-    const dx = e.clientX - dragState.current.startX;
-    const dy = e.clientY - dragState.current.startY;
-    const maxX = Math.max(24, window.innerWidth - 160);
-    const maxY = Math.max(60, window.innerHeight - 130);
-    const nextX = Math.max(-win.width + 160, Math.min(maxX, dragState.current.origX + dx));
-    const nextY = Math.max(44, Math.min(maxY, dragState.current.origY + dy));
-    updateWindowPosition(win.id, Math.round(nextX), Math.round(nextY));
-  };
+  }, [win.isMinimized, win.isMaximized, win.x, win.y, win.width]);
 
   const handleResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (win.isMaximized) return;
@@ -142,16 +224,23 @@ export default function HardwareWindow({ win, isFocused, children }: HardwareWin
 
   const handleResizePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!resizeState.current.resizing || !windowRef.current) return;
-    const nextW = Math.max(
-      win.minWidth,
-      Math.min(window.innerWidth - 24, resizeState.current.origW + (e.clientX - resizeState.current.startX))
+    const nextW = Math.round(
+      Math.max(
+        win.minWidth,
+        Math.min(window.innerWidth - 24, resizeState.current.origW + (e.clientX - resizeState.current.startX))
+      )
     );
-    const nextH = Math.max(
-      win.minHeight,
-      Math.min(window.innerHeight - 120, resizeState.current.origH + (e.clientY - resizeState.current.startY))
+    const nextH = Math.round(
+      Math.max(
+        win.minHeight,
+        Math.min(window.innerHeight - 122, resizeState.current.origH + (e.clientY - resizeState.current.startY))
+      )
     );
     windowRef.current.style.width = `${nextW}px`;
     windowRef.current.style.height = `${nextH}px`;
+    if (coordReadoutRef.current) {
+      coordReadoutRef.current.textContent = `${nextW}×${nextH}PX · X:${win.x} Y:${win.y}`;
+    }
   };
 
   const handleResizePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -160,7 +249,7 @@ export default function HardwareWindow({ win, isFocused, children }: HardwareWin
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
-      // Ignore
+      // Ignore already released capture
     }
     const nextW = Math.max(
       win.minWidth,
@@ -168,22 +257,20 @@ export default function HardwareWindow({ win, isFocused, children }: HardwareWin
     );
     const nextH = Math.max(
       win.minHeight,
-      Math.min(window.innerHeight - 120, resizeState.current.origH + (e.clientY - resizeState.current.startY))
+      Math.min(window.innerHeight - 122, resizeState.current.origH + (e.clientY - resizeState.current.startY))
     );
     updateWindowSize(win.id, Math.round(nextW), Math.round(nextH));
   };
 
   if (!win.isOpen) return null;
 
-  const style: React.CSSProperties = win.isMaximized
+  const sizeStyle: React.CSSProperties = win.isMaximized
     ? {
-        transform: 'translate3d(12px, 48px, 0)',
         width: 'calc(100vw - 24px)',
-        height: 'calc(100vh - 138px)',
+        height: 'calc(100vh - 140px)',
         zIndex: win.zIndex,
       }
     : {
-        transform: `translate3d(${win.x}px, ${win.y}px, 0)`,
         width: `${win.width}px`,
         height: `${win.height}px`,
         zIndex: win.zIndex,
@@ -192,31 +279,29 @@ export default function HardwareWindow({ win, isFocused, children }: HardwareWin
   return (
     <section
       ref={windowRef}
-      style={style}
+      style={sizeStyle}
       onPointerDown={() => focusWindow(win.id as AppId)}
-      className={`fixed top-0 left-0 flex flex-col rounded-xl hardware-panel overflow-hidden transition-opacity duration-150 will-change-transform ${
+      className={`fixed top-0 left-0 flex flex-col rounded-xl hardware-panel overflow-hidden will-change-transform origin-bottom ${
         isFocused ? 'hardware-window-active' : 'hardware-window-idle'
-      } ${win.isMinimized ? 'opacity-0 pointer-events-none scale-95' : 'opacity-100'}`}
+      } ${win.isMinimized ? 'pointer-events-none' : ''}`}
       aria-label={win.title}
     >
-      {/* Hardware Titlebar Bezel (Draggable Handle) */}
+      {/* CNC-Machined Aluminum Titlebar (GSAP Draggable Handle) */}
       <div
-        onPointerDown={handleHeaderPointerDown}
-        onPointerMove={handleHeaderPointerMove}
-        onPointerUp={handleHeaderPointerUp}
+        ref={headerRef}
         onDoubleClick={() => toggleMaximize(win.id)}
         className={`h-10 shrink-0 px-2.5 flex items-center justify-between gap-2 border-b cursor-grab active:cursor-grabbing ${
           isFocused
-            ? 'bg-[#E5E3DB] border-[#121212]/20'
+            ? 'bg-[#E4E2DA] border-[#121212]/20'
             : 'bg-[#ECEAE3] border-[#121212]/10'
         }`}
       >
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 pointer-events-none">
           <ScrewHead />
           <span
             className={`inline-block h-2 w-2 rounded-full shrink-0 ${
               isFocused
-                ? 'bg-[#FF4D00] shadow-[0_0_8px_rgba(255,77,0,0.8)]'
+                ? 'bg-[#FF4D00] shadow-[0_0_8px_rgba(255,77,0,0.85)]'
                 : 'bg-[#9D9B93]'
             }`}
           />
@@ -226,43 +311,49 @@ export default function HardwareWindow({ win, isFocused, children }: HardwareWin
           <span className="font-display text-xs font-bold tracking-[0.06em] text-[#121212] truncate">
             {win.title}
           </span>
-          <span className="hidden sm:inline-block font-mono text-[10px] text-[#7D7B72] truncate">
+          <span className="hidden sm:inline-block font-mono text-[10px] text-[#7A786F] truncate">
             // {win.subtitle}
           </span>
         </div>
 
-        {/* Hardware Control Keys */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        {/* Physical 3D Keycap Hardware Controls */}
+        <div className="flex items-center gap-1.5 shrink-0" data-clickable="true">
           <button
             type="button"
+            data-clickable="true"
+            onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
               toggleMinimize(win.id);
             }}
-            title="Minimize Module"
+            title="Minimize to Dock"
             className="hw-btn w-6 h-6 rounded-md bg-[#F6F5F1] border border-[#121212]/25 hover:border-[#121212] flex items-center justify-center text-[#121212] cursor-pointer"
           >
             <Minus className="w-3 h-3" />
           </button>
           <button
             type="button"
+            data-clickable="true"
+            onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
               toggleMaximize(win.id);
             }}
-            title={win.isMaximized ? 'Restore Size' : 'Maximize Module'}
+            title={win.isMaximized ? 'Restore Window' : 'Maximize Window'}
             className="hw-btn w-6 h-6 rounded-md bg-[#F6F5F1] border border-[#121212]/25 hover:border-[#121212] flex items-center justify-center text-[#121212] cursor-pointer"
           >
             {win.isMaximized ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
           </button>
           <button
             type="button"
+            data-clickable="true"
+            onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
               closeApp(win.id);
             }}
-            title="Terminate Module"
-            className="hw-btn w-6 h-6 rounded-md bg-[#FF4D00] border border-[#121212]/30 hover:bg-[#e54500] flex items-center justify-center text-[#ECEBE6] cursor-pointer"
+            title="Close Application"
+            className="hw-btn w-6 h-6 rounded-md bg-[#FF4D00] border border-[#121212]/35 hover:bg-[#e54500] flex items-center justify-center text-[#ECEBE6] cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -270,32 +361,37 @@ export default function HardwareWindow({ win, isFocused, children }: HardwareWin
         </div>
       </div>
 
-      {/* Recessed Module Chassis Content */}
+      {/* Recessed Obsidian Glass Module Bezel */}
       <div className="relative flex-1 min-h-0 overflow-hidden bg-[#121212] p-1.5">
         <div className="w-full h-full rounded-lg overflow-hidden obsidian-screen relative">
           {children}
         </div>
       </div>
 
-      {/* Bottom Micro-Chassis Rail with Screws & Resize Grip */}
+      {/* Bottom Anodized Micro-Chassis Telemetry Rail + Resize Grip */}
       <div className="h-5 shrink-0 bg-[#E6E4DC] border-t border-[#121212]/12 px-2.5 flex items-center justify-between">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           <ScrewHead />
-          <span className="font-mono text-[9px] tracking-[0.14em] text-[#7D7B73] tabular-nums">
-            {win.isMaximized ? 'FULL_SPAN' : `${win.width}×${win.height}PX`} // Z:{win.zIndex}
+          <span
+            ref={coordReadoutRef}
+            className="font-mono text-[9px] tracking-[0.12em] text-[#74726A] tabular-nums truncate"
+          >
+            {win.isMaximized
+              ? 'FULL_SPAN // LOCKED'
+              : `${win.width}×${win.height}PX · X:${win.x} Y:${win.y}`}
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="font-mono text-[9px] tracking-widest text-[#8E8C84]">
-            {isFocused ? 'ACTIVE_BUS' : 'STANDBY'}
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="font-mono text-[9px] tracking-widest text-[#8B8980] tabular-nums">
+            Z:{win.zIndex} · {isFocused ? 'FOCUS' : 'IDLE'}
           </span>
           {!win.isMaximized ? (
             <div
               onPointerDown={handleResizePointerDown}
               onPointerMove={handleResizePointerMove}
               onPointerUp={handleResizePointerUp}
-              title="Drag to resize module"
+              title="Drag corner to resize window"
               className="w-4 h-4 flex items-center justify-center cursor-nwse-resize text-[#6F6D65] hover:text-[#FF4D00]"
             >
               <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="none">

@@ -1,8 +1,10 @@
 'use client';
 
 /**
- * OPEK-OS Procedural Web Audio API Hardware SFX Engine
- * Zero external MP3 dependencies — pure oscillator & filtered noise DSP.
+ * OPEK-OS v4.2.6 Procedural Web Audio API DSP Engine
+ * Zero external audio assets — pure Web Audio oscillators, biquad filters & shaped noise transients.
+ * Generates tactile mechanical key clicks, rotary encoder detent ticks, pneumatic window
+ * open/close whooshes, electromagnetic boot relays, and error/success hardware chimes.
  */
 
 class HardwareSoundEngine {
@@ -43,7 +45,7 @@ class HardwareSoundEngine {
 
     if (!this.unlocked) {
       this.unlocked = true;
-      // Silent 1-sample buffer unlock for iOS/Safari WebKit policies
+      // Silent 1-sample buffer unlock for Safari/iOS WebKit audio autoplay policies
       try {
         const buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
         const src = ctx.createBufferSource();
@@ -51,7 +53,7 @@ class HardwareSoundEngine {
         src.connect(ctx.destination);
         src.start(0);
       } catch {
-        // Ignore if not yet permitted
+        // Ignore if not yet permitted by browser gesture gate
       }
     }
   }
@@ -60,7 +62,7 @@ class HardwareSoundEngine {
     if (this.noiseBuffer && this.noiseBuffer.sampleRate === ctx.sampleRate) {
       return this.noiseBuffer;
     }
-    const length = Math.floor(ctx.sampleRate * 0.5);
+    const length = Math.floor(ctx.sampleRate * 0.7);
     const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < length; i++) {
@@ -80,61 +82,73 @@ class HardwareSoundEngine {
     return ctx;
   }
 
-  /** Crisp electromagnetic relay click + dual-tone hardware POST chime */
+  /** Mechanical electromagnetic relay click + dual-tone hardware POST chime */
   public playBootRelay(): void {
     const ctx = this.ensureReady();
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // 1. Mechanical solenoid snap
+    // 1. Crisp mechanical solenoid relay snap
     const noise = ctx.createBufferSource();
     noise.buffer = this.getNoiseBuffer(ctx);
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(2400, now);
-    bp.Q.setValueAtTime(3.0, now);
+    bp.frequency.setValueAtTime(2550, now);
+    bp.Q.setValueAtTime(3.2, now);
 
     const snapGain = ctx.createGain();
-    snapGain.gain.setValueAtTime(0.18, now);
-    snapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.022);
+    snapGain.gain.setValueAtTime(0.2, now);
+    snapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.024);
 
     noise.connect(bp);
     bp.connect(snapGain);
     snapGain.connect(ctx.destination);
     noise.start(now);
-    noise.stop(now + 0.028);
+    noise.stop(now + 0.03);
 
-    // 2. Dual-tone Swiss hardware POST ready tone
+    // 2. Low chassis thump
+    const thump = ctx.createOscillator();
+    const thumpGain = ctx.createGain();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(160, now);
+    thump.frequency.exponentialRampToValueAtTime(52, now + 0.045);
+    thumpGain.gain.setValueAtTime(0.11, now);
+    thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    thump.connect(thumpGain);
+    thumpGain.connect(ctx.destination);
+    thump.start(now);
+    thump.stop(now + 0.055);
+
+    // 3. Swiss hardware dual-tone ready harmonic
     const tones = [740, 1108.73];
     tones.forEach((freq, idx) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      const t = now + 0.03 + idx * 0.065;
+      const t = now + 0.035 + idx * 0.068;
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(freq, t);
       gain.gain.setValueAtTime(0.001, t);
-      gain.gain.linearRampToValueAtTime(0.075, t + 0.008);
-      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.14);
+      gain.gain.linearRampToValueAtTime(0.072, t + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.16);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(t);
-      osc.stop(t + 0.15);
+      osc.stop(t + 0.17);
     });
   }
 
-  /** Tactile Teenage Engineering mechanical switch click */
+  /** Tactile OP-1 / mechanical keycap switch click */
   public playKeyClick(pitchMultiplier = 1): void {
     const ctx = this.ensureReady();
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // Filtered click transient
     const noise = ctx.createBufferSource();
     noise.buffer = this.getNoiseBuffer(ctx);
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(2800 * pitchMultiplier, now);
-    filter.Q.setValueAtTime(2.2, now);
+    filter.frequency.setValueAtTime(2900 * pitchMultiplier, now);
+    filter.Q.setValueAtTime(2.3, now);
 
     const nGain = ctx.createGain();
     nGain.gain.setValueAtTime(0.11, now);
@@ -146,22 +160,96 @@ class HardwareSoundEngine {
     noise.start(now);
     noise.stop(now + 0.018);
 
-    // Subtle keycap body thock
     const osc = ctx.createOscillator();
     const oGain = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(520 * pitchMultiplier, now);
-    osc.frequency.exponentialRampToValueAtTime(140, now + 0.018);
+    osc.frequency.setValueAtTime(540 * pitchMultiplier, now);
+    osc.frequency.exponentialRampToValueAtTime(145, now + 0.018);
     oGain.gain.setValueAtTime(0.075, now);
     oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.02);
 
     osc.connect(oGain);
     oGain.connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.022);
+    osc.stop(now + 0.024);
   }
 
-  /** Physical hardware rocker toggle click (on/off harmonic cue) */
+  /** Precision rotary encoder detent tick */
+  public playDialTick(normalizedValue = 0.5): void {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const baseFreq = 1380 + normalizedValue * 1650;
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.62, now + 0.014);
+
+    gain.gain.setValueAtTime(0.048, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.016);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.018);
+  }
+
+  /** Soft pneumatic window open/close air-cushion whoosh + harmonic cue */
+  public playWindowWhoosh(direction: 'open' | 'close'): void {
+    const ctx = this.ensureReady();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Pneumatic filtered air sweep
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.getNoiseBuffer(ctx);
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.setValueAtTime(2.6, now);
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.001, now);
+    nGain.gain.linearRampToValueAtTime(0.055, now + 0.035);
+    nGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.15);
+
+    if (direction === 'open') {
+      bp.frequency.setValueAtTime(380, now);
+      bp.frequency.exponentialRampToValueAtTime(1950, now + 0.13);
+    } else {
+      bp.frequency.setValueAtTime(1650, now);
+      bp.frequency.exponentialRampToValueAtTime(320, now + 0.13);
+    }
+
+    noise.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(ctx.destination);
+    noise.start(now, Math.random() * 0.2, 0.16);
+
+    // Subtle tonal pitch sweep
+    const osc = ctx.createOscillator();
+    const oGain = ctx.createGain();
+    osc.type = 'triangle';
+    if (direction === 'open') {
+      osc.frequency.setValueAtTime(360, now);
+      osc.frequency.exponentialRampToValueAtTime(760, now + 0.09);
+    } else {
+      osc.frequency.setValueAtTime(640, now);
+      osc.frequency.exponentialRampToValueAtTime(290, now + 0.09);
+    }
+    oGain.gain.setValueAtTime(0.04, now);
+    oGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.1);
+
+    osc.connect(oGain);
+    oGain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.11);
+  }
+
+  /** Hardware rocker switch toggle */
   public playToggle(on: boolean): void {
     const ctx = this.ensureReady();
     if (!ctx) return;
@@ -173,18 +261,18 @@ class HardwareSoundEngine {
     const gain = ctx.createGain();
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(on ? 580 : 660, now + 0.008);
-    osc.frequency.exponentialRampToValueAtTime(on ? 960 : 410, now + 0.055);
+    osc.frequency.exponentialRampToValueAtTime(on ? 980 : 410, now + 0.055);
 
-    gain.gain.setValueAtTime(0.055, now + 0.008);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+    gain.gain.setValueAtTime(0.052, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.068);
 
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(now + 0.008);
-    osc.stop(now + 0.07);
+    osc.stop(now + 0.072);
   }
 
-  /** Soft muted thock when focusing a hardware window */
+  /** Soft damped thock when focusing a window */
   public playWindowFocus(): void {
     const ctx = this.ensureReady();
     if (!ctx) return;
@@ -193,9 +281,9 @@ class HardwareSoundEngine {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(280, now);
-    osc.frequency.exponentialRampToValueAtTime(105, now + 0.032);
-    gain.gain.setValueAtTime(0.06, now);
+    osc.frequency.setValueAtTime(290, now);
+    osc.frequency.exponentialRampToValueAtTime(110, now + 0.032);
+    gain.gain.setValueAtTime(0.055, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.036);
 
     osc.connect(gain);
@@ -204,7 +292,7 @@ class HardwareSoundEngine {
     osc.stop(now + 0.04);
   }
 
-  /** Soft hydraulic / linear aluminum fader slide sound during window drag */
+  /** Subtle linear anodized rail slide during window drag */
   public playFaderSlide(velocityPx = 12): void {
     const ctx = this.ensureReady();
     if (!ctx) return;
@@ -220,67 +308,70 @@ class HardwareSoundEngine {
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(650 + intensity * 1100, now);
-    filter.Q.setValueAtTime(4.5, now);
+    filter.frequency.setValueAtTime(640 + intensity * 1050, now);
+    filter.Q.setValueAtTime(4.4, now);
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.022 * intensity, now + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.055);
+    gain.gain.linearRampToValueAtTime(0.02 * intensity, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.052);
 
     noise.connect(filter);
     filter.connect(gain);
     gain.connect(ctx.destination);
-    noise.start(now, Math.random() * 0.25, 0.06);
+    noise.start(now, Math.random() * 0.25, 0.058);
   }
 
-  /** Precision rotary encoder detent tick */
-  public playDialTick(normalizedValue = 0.5): void {
+  /** Ascending phosphor harmonic chime for successful actions */
+  public playSuccessChime(): void {
     const ctx = this.ensureReady();
     if (!ctx) return;
     const now = ctx.currentTime;
+    const notes = [659.25, 880, 1318.51]; // E5 -> A5 -> E6
 
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    const baseFreq = 1400 + normalizedValue * 1600;
-
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(baseFreq, now);
-    osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.65, now + 0.014);
-
-    gain.gain.setValueAtTime(0.05, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.016);
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.018);
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const t = now + i * 0.055;
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.055, t + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.16);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.17);
+    });
   }
 
-  /** Crisp telemetry chirp for minimize / maximize / open */
-  public playWindowChirp(direction: 'up' | 'down'): void {
+  /** Descending hardware fault tone for invalid CLI commands or errors */
+  public playErrorChime(): void {
     const ctx = this.ensureReady();
     if (!ctx) return;
     const now = ctx.currentTime;
+    const freqs = [280, 195];
 
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    if (direction === 'up') {
-      osc.frequency.setValueAtTime(440, now);
-      osc.frequency.exponentialRampToValueAtTime(880, now + 0.075);
-    } else {
-      osc.frequency.setValueAtTime(740, now);
-      osc.frequency.exponentialRampToValueAtTime(340, now + 0.075);
-    }
+    freqs.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const t = now + i * 0.075;
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, t);
 
-    gain.gain.setValueAtTime(0.05, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(900, t);
 
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.09);
+      gain.gain.setValueAtTime(0.048, t);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.09);
+
+      osc.connect(lp);
+      lp.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.1);
+    });
   }
 
   /** Sonar telemetry confirmation ping */
@@ -293,7 +384,7 @@ class HardwareSoundEngine {
     const gain = ctx.createGain();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(1046.5, now);
-    gain.gain.setValueAtTime(0.06, now);
+    gain.gain.setValueAtTime(0.055, now);
     gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.16);
 
     osc.connect(gain);

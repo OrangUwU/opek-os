@@ -6,12 +6,11 @@ import {
   Activity,
   AudioWaveform,
   FileCode2,
+  Grid2x2,
   Mountain,
   Radio,
+  ScanEye,
   Terminal,
-  Volume2,
-  VolumeX,
-  Monitor,
 } from 'lucide-react';
 import { AppId, useOSStore } from '@/store/osStore';
 import { soundEngine } from '@/lib/soundEngine';
@@ -21,6 +20,7 @@ export interface DockAppItem {
   shortLabel: string;
   fullLabel: string;
   code: string;
+  desc: string;
   icon: typeof Terminal;
   accent: string;
 }
@@ -31,6 +31,7 @@ export const DOCK_APPS: DockAppItem[] = [
     shortLabel: 'TERM',
     fullLabel: 'TERMINAL.SH',
     code: '01',
+    desc: 'Interactive CLI Shell',
     icon: Terminal,
     accent: '#00E599',
   },
@@ -39,32 +40,45 @@ export const DOCK_APPS: DockAppItem[] = [
     shortLabel: 'IJEN 3D',
     fullLabel: 'IJEN-3D.GIS',
     code: '02',
+    desc: '3D Caldera & DVRP Twin',
     icon: Mountain,
     accent: '#00E599',
   },
   {
-    id: 'synth',
-    shortLabel: 'SYNTH',
-    fullLabel: 'SYNTH-DECK.FM',
+    id: 'opdeck',
+    shortLabel: 'OP-DECK',
+    fullLabel: 'OP-DECK.FM',
     code: '03',
+    desc: 'Web Audio Synth & GLSL FFT',
     icon: AudioWaveform,
     accent: '#FF4D00',
-  },
-  {
-    id: 'avelora',
-    shortLabel: 'STAGE',
-    fullLabel: 'AVELORA.CMD',
-    code: '04',
-    icon: Radio,
-    accent: '#FFB800',
   },
   {
     id: 'dossier',
     shortLabel: 'DOSSIER',
     fullLabel: 'DOSSIER.SYS',
-    code: '05',
+    code: '04',
+    desc: 'Projects, Research & Honors',
     icon: FileCode2,
     accent: '#ECEBE6',
+  },
+  {
+    id: 'avelora',
+    shortLabel: 'AVELORA',
+    fullLabel: 'AVELORA.CMD',
+    code: '05',
+    desc: '3D Stage & VIP Pass Gen',
+    icon: Radio,
+    accent: '#FFB800',
+  },
+  {
+    id: 'operator',
+    shortLabel: 'OPTICAL',
+    fullLabel: 'OPERATOR.JPG',
+    code: '06',
+    desc: 'GLSL Loupe & Sobel Edge',
+    icon: ScanEye,
+    accent: '#FF4D00',
   },
 ];
 
@@ -75,21 +89,16 @@ interface HardwareDockProps {
 export default function HardwareDock({ isMobile }: HardwareDockProps) {
   const windows = useOSStore((s) => s.windows);
   const activeAppId = useOSStore((s) => s.activeAppId);
-  const activeMobileApp = useOSStore((s) => s.activeMobileApp);
-  const sfxEnabled = useOSStore((s) => s.sfxEnabled);
-  const crtEnabled = useOSStore((s) => s.crtEnabled);
-
+  const mobileActiveApp = useOSStore((s) => s.mobileActiveApp);
   const openApp = useOSStore((s) => s.openApp);
   const toggleMinimize = useOSStore((s) => s.toggleMinimize);
-  const setActiveMobileApp = useOSStore((s) => s.setActiveMobileApp);
-  const toggleSfx = useOSStore((s) => s.toggleSfx);
-  const toggleCrt = useOSStore((s) => s.toggleCrt);
+  const setMobileActiveApp = useOSStore((s) => s.setMobileActiveApp);
 
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const quickScaleRefs = useRef<gsap.QuickToFunc[]>([]);
   const quickYRefs = useRef<gsap.QuickToFunc[]>([]);
 
-  // Initialize GSAP quickTo magnetic spring scaling on desktop
+  // GSAP quickTo magnetic spring magnification on desktop
   useEffect(() => {
     if (isMobile) return;
     quickScaleRefs.current = itemRefs.current.map((el) =>
@@ -99,7 +108,7 @@ export default function HardwareDock({ isMobile }: HardwareDockProps) {
     );
     quickYRefs.current = itemRefs.current.map((el) =>
       el
-        ? gsap.quickTo(el, 'y', { duration: 0.24, ease: 'power3.out' })
+        ? gsap.quickTo(el, 'y', { duration: 0.22, ease: 'power3.out' })
         : ((() => {}) as unknown as gsap.QuickToFunc)
     );
   }, [isMobile]);
@@ -112,9 +121,9 @@ export default function HardwareDock({ isMobile }: HardwareDockProps) {
       const rect = el.getBoundingClientRect();
       const center = rect.left + rect.width / 2;
       const dist = Math.abs(pointerX - center);
-      const influence = Math.max(0, 1 - dist / 120);
-      const targetScale = 1 + influence * 0.24;
-      const targetY = -influence * 8;
+      const influence = Math.max(0, 1 - dist / 135);
+      const targetScale = 1 + influence * 0.26;
+      const targetY = -influence * 10;
       quickScaleRefs.current[idx]?.(targetScale);
       quickYRefs.current[idx]?.(targetY);
     });
@@ -130,7 +139,7 @@ export default function HardwareDock({ isMobile }: HardwareDockProps) {
 
   const handleAppClick = (id: AppId) => {
     if (isMobile) {
-      setActiveMobileApp(id);
+      setMobileActiveApp(id);
       return;
     }
     const win = windows[id];
@@ -141,32 +150,51 @@ export default function HardwareDock({ isMobile }: HardwareDockProps) {
     }
   };
 
-  // Mobile Adaptive Bottom Hardware Switcher
+  // Mobile Pocket OS Sticky Bottom Hardware Navigation Bar
   if (isMobile) {
     return (
       <nav
-        aria-label="Mobile OS App Switcher"
-        className="fixed bottom-0 inset-x-0 z-50 bg-[#121212] border-t border-[#2C2C2C] px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+        aria-label="Pocket OS Hardware Navigation Bar"
+        className="fixed bottom-0 inset-x-0 z-[450] bg-[#121212]/96 backdrop-blur-md border-t border-[#2C2C32] px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
       >
-        <div className="grid grid-cols-5 gap-1.5">
+        <div className="grid grid-cols-7 gap-1">
+          {/* Home Grid Button */}
+          <button
+            type="button"
+            onClick={() => setMobileActiveApp(null)}
+            className={`relative flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 border transition-colors cursor-pointer ${
+              mobileActiveApp === null
+                ? 'bg-[#ECEBE6] border-[#FF4D00] text-[#121212]'
+                : 'bg-[#1A1A1E] border-[#2C2C32] text-[#CFCFC8]'
+            }`}
+          >
+            <Grid2x2 className="w-3.5 h-3.5 shrink-0" />
+            <span className="font-mono text-[8px] font-bold tracking-wider leading-none">
+              HOME
+            </span>
+          </button>
+
           {DOCK_APPS.map((app) => {
             const Icon = app.icon;
-            const isActive = activeMobileApp === app.id;
+            const isActive = mobileActiveApp === app.id;
             return (
               <button
                 key={app.id}
                 type="button"
                 onClick={() => handleAppClick(app.id)}
-                className={`flex flex-col items-center justify-center gap-1 rounded-lg py-1.5 px-1 border transition-colors cursor-pointer ${
+                className={`relative flex flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 border transition-colors cursor-pointer ${
                   isActive
                     ? 'bg-[#FF4D00] border-[#FF4D00] text-[#121212]'
-                    : 'bg-[#1B1B1B] border-[#2C2C2C] text-[#D2D1CA]'
+                    : 'bg-[#1A1A1E] border-[#2C2C32] text-[#D2D1CA]'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="font-mono text-[9px] font-bold tracking-wider leading-none">
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span className="font-mono text-[7.5px] font-bold tracking-tight leading-none truncate max-w-full px-0.5">
                   {app.shortLabel}
                 </span>
+                {isActive && (
+                  <span className="absolute -top-0.5 h-1 w-3 rounded-full bg-[#ECEBE6]" />
+                )}
               </button>
             );
           })}
@@ -175,23 +203,23 @@ export default function HardwareDock({ isMobile }: HardwareDockProps) {
     );
   }
 
-  // Desktop Floating Magnetic Hardware Dock
+  // Desktop Floating Magnetic Hardware Dock (6 Core OS Apps)
   return (
-    <div className="fixed bottom-3.5 left-1/2 -translate-x-1/2 z-[100] pointer-events-auto">
+    <div className="fixed bottom-3.5 left-1/2 -translate-x-1/2 z-[450] pointer-events-auto">
       <div
         onPointerMove={handleDockPointerMove}
         onPointerLeave={handleDockPointerLeave}
-        className="flex items-center gap-2 rounded-2xl bg-[#121212]/95 backdrop-blur-md border border-[#323232] px-3 py-2 shadow-[0_20px_50px_rgba(18,18,18,0.55),inset_0_1px_0_rgba(255,255,255,0.12)]"
+        className="flex items-center gap-2 rounded-2xl bg-[#121212]/95 backdrop-blur-xl border border-[#323238] px-3 py-2 shadow-[0_22px_55px_rgba(18,18,18,0.58),inset_0_1px_0_rgba(255,255,255,0.12)]"
       >
-        {/* Status Indicator Module */}
-        <div className="hidden lg:flex flex-col items-center justify-center px-2 border-r border-[#2B2B2B] mr-0.5">
+        {/* Hardware Bus Indicator */}
+        <div className="hidden lg:flex flex-col items-center justify-center px-2 border-r border-[#2B2B30] mr-0.5">
           <Activity className="w-3.5 h-3.5 text-[#00E599]" />
           <span className="font-mono text-[8px] tracking-widest text-[#7E7D77] mt-0.5">
-            BUS
+            6_MOD
           </span>
         </div>
 
-        {/* 5 Core Interactive Modules */}
+        {/* 6 Core OS Applications */}
         <div className="flex items-end gap-2">
           {DOCK_APPS.map((app, index) => {
             const Icon = app.icon;
@@ -207,17 +235,17 @@ export default function HardwareDock({ isMobile }: HardwareDockProps) {
                 }}
                 type="button"
                 onClick={() => handleAppClick(app.id)}
-                onMouseEnter={() => soundEngine.playDialTick(0.2 + index * 0.14)}
-                className={`group relative flex flex-col items-center justify-center w-[62px] h-[52px] rounded-xl border transition-colors cursor-pointer origin-bottom ${
+                onMouseEnter={() => soundEngine.playDialTick(0.18 + index * 0.13)}
+                className={`group relative flex flex-col items-center justify-center w-[64px] h-[54px] rounded-xl border transition-colors cursor-pointer origin-bottom ${
                   isFocused
-                    ? 'bg-[#ECEBE6] border-[#FF4D00] text-[#121212] shadow-[0_0_18px_rgba(255,77,0,0.3)]'
+                    ? 'bg-[#ECEBE6] border-[#FF4D00] text-[#121212] shadow-[0_0_20px_rgba(255,77,0,0.35)]'
                     : isOpen
-                      ? 'bg-[#222222] border-[#424242] text-[#ECEBE6] hover:border-[#FF4D00]'
-                      : 'bg-[#191919] border-[#2C2C2C] text-[#BDBCB4] hover:border-[#555550] hover:text-[#ECEBE6]'
+                      ? 'bg-[#222226] border-[#44444C] text-[#ECEBE6] hover:border-[#FF4D00]'
+                      : 'bg-[#19191C] border-[#2C2C32] text-[#BDBCB4] hover:border-[#55555C] hover:text-[#ECEBE6]'
                 }`}
               >
-                {/* Floating Tooltip */}
-                <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute -top-9 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-[#121212] border border-[#FF4D00]/60 px-2 py-0.5 font-mono text-[10px] font-bold tracking-wider text-[#ECEBE6] shadow-lg">
+                {/* Hover Hardware Tooltip */}
+                <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute -top-10 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md bg-[#121212] border border-[#FF4D00]/70 px-2.5 py-1 font-mono text-[10px] font-bold tracking-wider text-[#ECEBE6] shadow-xl">
                   {app.code} // {app.fullLabel}
                 </span>
 
@@ -226,56 +254,22 @@ export default function HardwareDock({ isMobile }: HardwareDockProps) {
                   {app.shortLabel}
                 </span>
 
-                {/* Active Hardware LED Bar */}
+                {/* Active Safety Orange Indicator LED (#FF4D00) */}
                 <span
-                  className="absolute -bottom-1 h-1 rounded-full transition-all"
+                  className="absolute -bottom-1.5 h-1 rounded-full transition-all duration-200"
                   style={{
-                    width: isFocused ? '22px' : isOpen ? '10px' : '0px',
-                    backgroundColor: isFocused ? '#FF4D00' : '#00E599',
+                    width: isFocused ? '24px' : isOpen ? '10px' : '0px',
+                    backgroundColor: '#FF4D00',
                     boxShadow: isFocused
-                      ? '0 0 8px #FF4D00'
+                      ? '0 0 10px #FF4D00'
                       : isOpen
-                        ? '0 0 6px #00E599'
+                        ? '0 0 6px rgba(255,77,0,0.75)'
                         : 'none',
                   }}
                 />
               </button>
             );
           })}
-        </div>
-
-        {/* Hardware Divider */}
-        <div className="h-9 w-[1px] bg-[#2C2C2C] mx-1" />
-
-        {/* Quick Hardware Toggles: [SFX ON/OFF] & [CRT / CLEAN] */}
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={toggleSfx}
-            className={`hw-btn flex flex-col items-center justify-center w-14 h-[52px] rounded-xl border font-mono text-[9px] font-bold tracking-wider transition-colors cursor-pointer ${
-              sfxEnabled
-                ? 'bg-[#192822] border-[#00E599]/60 text-[#00E599]'
-                : 'bg-[#1A1A1A] border-[#2F2F2F] text-[#7D7C76]'
-            }`}
-            title="Toggle Synthesized Hardware SFX"
-          >
-            {sfxEnabled ? <Volume2 className="w-4 h-4 mb-1" /> : <VolumeX className="w-4 h-4 mb-1" />}
-            <span>{sfxEnabled ? 'SFX ON' : 'SFX OFF'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={toggleCrt}
-            className={`hw-btn flex flex-col items-center justify-center w-14 h-[52px] rounded-xl border font-mono text-[9px] font-bold tracking-wider transition-colors cursor-pointer ${
-              crtEnabled
-                ? 'bg-[#2B1912] border-[#FF4D00]/70 text-[#FF4D00]'
-                : 'bg-[#1A1A1A] border-[#2F2F2F] text-[#9A9991]'
-            }`}
-            title="Toggle CRT / Clean Display Mode"
-          >
-            <Monitor className="w-4 h-4 mb-1" />
-            <span>{crtEnabled ? 'CRT' : 'CLEAN'}</span>
-          </button>
         </div>
       </div>
     </div>

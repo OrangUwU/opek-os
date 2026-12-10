@@ -8,6 +8,7 @@ import {
   CheckSquare,
   Clock,
   Download,
+  Printer,
   QrCode,
   Radio,
   Sparkles,
@@ -90,7 +91,7 @@ const RUNDOWN_CUES: RundownCue[] = [
   {
     id: 'c1',
     time: '15:30 WIB',
-    title: 'FOH Line-Array & DMX Rig Soundcheck',
+    title: 'FOH Line-Array, Wedge Monitors & DMX Truss Soundcheck',
     dept: 'AUDIO + LIGHTING',
     cueMode: 'soundcheck',
     status: 'LOCKED',
@@ -106,7 +107,7 @@ const RUNDOWN_CUES: RundownCue[] = [
   {
     id: 'c3',
     time: '19:15 WIB',
-    title: 'Opening Showcase & SMAN 1 Giri Band Set',
+    title: 'Opening Showcase & SMAN 1 Giri Band Performances',
     dept: 'STAGE OPS',
     cueMode: 'amber',
     status: 'STANDBY',
@@ -114,7 +115,7 @@ const RUNDOWN_CUES: RundownCue[] = [
   {
     id: 'c4',
     time: '20:45 WIB',
-    title: 'Guest Star Green-Room Escort & Intro Blackout',
+    title: 'Guest Star Green-Room Escort & Pre-Drop Blackout',
     dept: 'GUEST STAR COORD',
     cueMode: 'blackout',
     status: 'PRIORITY',
@@ -122,7 +123,7 @@ const RUNDOWN_CUES: RundownCue[] = [
   {
     id: 'c5',
     time: '21:00 WIB',
-    title: 'HEADLINER ENTRY — Full Truss Beam Sweep & Drop',
+    title: 'HEADLINER ENTRY — Full Volumetric Truss Beam Sweep',
     dept: 'SHOWCALLER',
     cueMode: 'headliner',
     status: 'LIVE CUE',
@@ -148,19 +149,19 @@ const INITIAL_LOGISTICS: LogisticsTask[] = [
   {
     id: 'l1',
     category: 'HOSPITALITY',
-    label: 'Guest Star rider verified — chilled hydration, towels & green-room acoustic isolation',
+    label: 'Guest Star rider verified — chilled hydration, catering & green-room acoustic isolation',
     done: true,
   },
   {
     id: 'l2',
     category: 'FOH PATCH',
-    label: '32-channel digital snake input list + wireless IEM frequencies cleared with FOH engineer',
+    label: '32-ch digital snake input list + wireless IEM frequencies cleared with FOH engineer',
     done: true,
   },
   {
     id: 'l3',
     category: 'TRANSPORT',
-    label: 'Artist shuttle convoy ETA synchronized with Banyuwangi perimeter escort team',
+    label: 'Artist shuttle convoy ETA synchronized with Banyuwangi perimeter escort crew',
     done: true,
   },
   {
@@ -172,9 +173,17 @@ const INITIAL_LOGISTICS: LogisticsTask[] = [
   {
     id: 'l5',
     category: 'CREDENTIALS',
-    label: 'All-Access VIP lanyards & QR scan gates tested for Dies Natalis ke-53 crew',
+    label: 'All-Access VIP lanyards & QR scan gates verified for Dies Natalis ke-53 ops team',
     done: false,
   },
+];
+
+const ROLE_PRESETS = [
+  'GUEST STAR',
+  'ALL ACCESS // OPS',
+  'FOH ENGINEER',
+  'STAGE MANAGER',
+  'PRESS / MEDIA',
 ];
 
 const BACKDROP_VERTEX = /* glsl */ `
@@ -250,7 +259,6 @@ function StageTrussScene({ lightingMode }: { lightingMode: StageLightingMode }) 
     };
   }, []);
 
-  // Create 6 reusable beam materials cleanly disposed on unmount
   const beamMaterials = useMemo(() => {
     const mats = Array.from({ length: 6 }, () =>
       new THREE.MeshBasicMaterial({
@@ -326,20 +334,18 @@ function StageTrussScene({ lightingMode }: { lightingMode: StageLightingMode }) 
       <directionalLight position={[4, 6, 5]} intensity={0.75} color="#ECEBE6" />
       <pointLight ref={stageLightRef} position={[0, 2.8, 0.5]} intensity={3} distance={11} />
 
-      {/* Ground Grid */}
       <gridHelper args={[16, 24, '#2A2A2D', '#18181A']} position={[0, -0.01, 0]} />
 
-      {/* Main Stage Deck */}
+      {/* Main Stage Deck + Safety-Orange Front LED Lip */}
       <mesh position={[0, 0.28, 0]} material={deckMat}>
         <boxGeometry args={[6.8, 0.56, 4.0]} />
       </mesh>
-      {/* Safety-Orange Front LED Lip */}
       <mesh position={[0, 0.55, 2.01]}>
         <boxGeometry args={[6.8, 0.05, 0.04]} />
         <meshBasicMaterial color={lightingMode === 'blackout' ? '#331100' : '#FF4D00'} />
       </mesh>
 
-      {/* Center Guest Star / DJ Riser */}
+      {/* Center Guest Star / Headliner Riser */}
       <mesh position={[0, 0.86, 0.25]} material={deckMat}>
         <boxGeometry args={[2.1, 0.62, 1.15]} />
       </mesh>
@@ -348,14 +354,14 @@ function StageTrussScene({ lightingMode }: { lightingMode: StageLightingMode }) 
         <meshBasicMaterial color="#00E599" />
       </mesh>
 
-      {/* Stage Wedge Monitors */}
+      {/* 4 Stage Wedge Monitors */}
       {[-1.9, -0.8, 0.8, 1.9].map((x) => (
         <mesh key={x} position={[x, 0.68, 1.6]} rotation={[-0.45, 0, 0]} material={deckMat}>
           <boxGeometry args={[0.52, 0.22, 0.35]} />
         </mesh>
       ))}
 
-      {/* Box-Truss Structural Rig (4 Vertical Towers + Overhead Crossbars) */}
+      {/* Aluminum Box-Truss Rig */}
       {[
         [-3.2, 2.25, -1.7],
         [3.2, 2.25, -1.7],
@@ -366,7 +372,6 @@ function StageTrussScene({ lightingMode }: { lightingMode: StageLightingMode }) 
           <boxGeometry args={[0.18, 4.5, 0.18]} />
         </mesh>
       ))}
-      {/* Front & Back Top Truss Spans */}
       <mesh position={[0, 4.42, 1.7]} material={trussMat}>
         <boxGeometry args={[6.6, 0.18, 0.18]} />
       </mesh>
@@ -380,7 +385,7 @@ function StageTrussScene({ lightingMode }: { lightingMode: StageLightingMode }) 
         <boxGeometry args={[0.18, 0.18, 3.5]} />
       </mesh>
 
-      {/* Backstage Reactive LED Screen */}
+      {/* Backstage Reactive GLSL LED Screen */}
       <mesh position={[0, 2.2, -1.62]} geometry={backdropGeo} material={backdropMat} />
 
       {/* 6 Volumetric Moving-Head Spotlight Beams */}
@@ -392,12 +397,10 @@ function StageTrussScene({ lightingMode }: { lightingMode: StageLightingMode }) 
             beamRefs.current[idx] = el;
           }}
         >
-          {/* Moving Head Housing */}
           <mesh>
             <boxGeometry args={[0.2, 0.2, 0.2]} />
             <meshStandardMaterial color="#1E1E20" metalness={0.6} roughness={0.4} />
           </mesh>
-          {/* Volumetric Additive Light Cone */}
           <mesh geometry={beamGeo} material={beamMaterials[idx]} />
         </group>
       ))}
@@ -414,7 +417,6 @@ function StageTrussScene({ lightingMode }: { lightingMode: StageLightingMode }) 
   );
 }
 
-/** Deterministic 17x17 QR-like matrix generator for custom VIP operator badge */
 function buildQrMatrix(seedStr: string): boolean[][] {
   const size = 17;
   const grid: boolean[][] = Array.from({ length: size }, () => Array(size).fill(false));
@@ -458,11 +460,9 @@ export default function EventCommandApp({ isActive, perf }: EventCommandAppProps
   const [activeCueId, setActiveCueId] = useState<string>('c5');
   const [tasks, setTasks] = useState<LogisticsTask[]>(INITIAL_LOGISTICS);
 
-  // VIP Pass Generator State
+  // Interactive Custom Backstage VIP Pass Generator State
   const [guestName, setGuestName] = useState('TAUFIQ // OPEK');
-  const [guestTier, setGuestTier] = useState<
-    'GUEST STAR' | 'ALL ACCESS // OPS' | 'FOH ENGINEER' | 'PRESS / MEDIA'
-  >('ALL ACCESS // OPS');
+  const [guestRole, setGuestRole] = useState('ALL ACCESS // OPS');
 
   const serialCode = useMemo(() => {
     const clean = (guestName || 'GUEST').replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 6);
@@ -471,48 +471,44 @@ export default function EventCommandApp({ isActive, perf }: EventCommandAppProps
     return `AVL-53-${clean || 'OPK'}-${String(100 + (sum % 899))}`;
   }, [guestName]);
 
-  const qrMatrix = useMemo(() => buildQrMatrix(`${guestName}|${guestTier}|${serialCode}`), [
-    guestName,
-    guestTier,
-    serialCode,
-  ]);
+  const qrMatrix = useMemo(
+    () => buildQrMatrix(`${guestName}|${guestRole}|${serialCode}`),
+    [guestName, guestRole, serialCode]
+  );
 
   const barcodeBars = useMemo(() => {
     const bars: number[] = [];
-    const src = serialCode + guestTier;
+    const src = serialCode + guestRole;
     for (let i = 0; i < 34; i++) {
       const ch = src.charCodeAt(i % src.length);
       bars.push(((ch + i * 13) % 3) + 1);
     }
     return bars;
-  }, [serialCode, guestTier]);
+  }, [serialCode, guestRole]);
 
   const completedTasks = tasks.filter((t) => t.done).length;
 
-  const handleDownloadBadgePng = () => {
-    soundEngine.playTelemetryPing();
+  const renderBadgeDataUrl = (): string | null => {
     const canvas = document.createElement('canvas');
     canvas.width = 720;
     canvas.height = 1040;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) return null;
 
-    // Chassis Background
     ctx.fillStyle = '#ECEBE6';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // Outer Obsidian Border
     ctx.strokeStyle = '#121212';
     ctx.lineWidth = 14;
     ctx.strokeRect(20, 20, 680, 1000);
 
-    // Lanyard Slot Cutout
+    // Lanyard cutout
     ctx.fillStyle = '#121212';
     ctx.beginPath();
     ctx.roundRect(280, 48, 160, 22, 11);
     ctx.fill();
 
-    // Header Block
+    // Header
     ctx.fillStyle = '#121212';
     ctx.fillRect(44, 96, 632, 175);
 
@@ -522,20 +518,20 @@ export default function EventCommandApp({ isActive, perf }: EventCommandAppProps
 
     ctx.fillStyle = '#ECEBE6';
     ctx.font = '700 44px sans-serif';
-    ctx.fillText('BACKSTAGE PASS', 72, 206);
+    ctx.fillText('BACKSTAGE VIP PASS', 72, 206);
 
     ctx.fillStyle = '#00E599';
     ctx.font = '700 20px monospace';
     ctx.fillText('SMAN 1 GIRI BANYUWANGI · STAGE COMMAND', 72, 246);
 
-    // Access Tier Banner
+    // Role Banner
     ctx.fillStyle = '#FF4D00';
     ctx.fillRect(44, 292, 632, 64);
     ctx.fillStyle = '#121212';
     ctx.font = '700 28px monospace';
-    ctx.fillText(guestTier, 72, 334);
+    ctx.fillText((guestRole.trim() || 'VIP ACCESS').toUpperCase().slice(0, 24), 72, 334);
 
-    // Operator / Guest Name
+    // Name
     ctx.fillStyle = '#6E6C64';
     ctx.font = '700 18px monospace';
     ctx.fillText('CREDENTIAL HOLDER', 52, 412);
@@ -544,11 +540,10 @@ export default function EventCommandApp({ isActive, perf }: EventCommandAppProps
     ctx.font = '700 42px sans-serif';
     ctx.fillText((guestName.trim() || 'VIP OPERATOR').toUpperCase().slice(0, 22), 52, 464);
 
-    // Divider
     ctx.fillStyle = '#C8C5BA';
     ctx.fillRect(44, 496, 632, 3);
 
-    // QR Code Block
+    // QR Code Matrix
     const qrBoxSize = 260;
     const qrX = 56;
     const qrY = 532;
@@ -567,29 +562,29 @@ export default function EventCommandApp({ isActive, perf }: EventCommandAppProps
       });
     });
 
-    // Right Metadata Column
+    // Metadata
     ctx.fillStyle = '#6E6C64';
     ctx.font = '700 16px monospace';
-    ctx.fillText('NODE SERIAL', 360, 560);
+    ctx.fillText('PASS SERIAL', 360, 560);
     ctx.fillStyle = '#121212';
     ctx.font = '700 24px monospace';
     ctx.fillText(serialCode, 360, 594);
 
     ctx.fillStyle = '#6E6C64';
     ctx.font = '700 16px monospace';
-    ctx.fillText('COORDINATOR', 360, 652);
+    ctx.fillText('GUEST STAR COORD', 360, 652);
     ctx.fillStyle = '#121212';
     ctx.font = '700 20px monospace';
     ctx.fillText('TAUFIQ // OPEK', 360, 684);
 
     ctx.fillStyle = '#6E6C64';
     ctx.font = '700 16px monospace';
-    ctx.fillText('ZONE CLEARANCE', 360, 742);
+    ctx.fillText('CLEARANCE ZONES', 360, 742);
     ctx.fillStyle = '#FF4D00';
-    ctx.font = '700 22px monospace';
+    ctx.font = '700 21px monospace';
     ctx.fillText('FOH · STAGE · GREEN RM', 360, 774);
 
-    // Code-128 style Barcode Footer
+    // Barcode Footer
     let bx = 56;
     const by = 856;
     ctx.fillStyle = '#121212';
@@ -603,18 +598,37 @@ export default function EventCommandApp({ isActive, perf }: EventCommandAppProps
 
     ctx.fillStyle = '#121212';
     ctx.font = '700 18px monospace';
-    ctx.fillText(`OPEK-OS // ${serialCode} // VERIFIED`, 56, 982);
+    ctx.fillText(`OPEK-OS // ${serialCode} // AUTHENTICATED`, 56, 982);
 
+    return canvas.toDataURL('image/png');
+  };
+
+  const handleDownloadBadgePng = () => {
+    const dataUrl = renderBadgeDataUrl();
+    if (!dataUrl) return;
+    soundEngine.playSuccessChime();
     const link = document.createElement('a');
     link.download = `AVELORA-VIP-${(guestName.trim() || 'PASS').replace(/\s+/g, '-').toUpperCase()}.png`;
-    link.href = canvas.toDataURL('image/png');
+    link.href = dataUrl;
     link.click();
+  };
+
+  const handlePrintBadge = () => {
+    const dataUrl = renderBadgeDataUrl();
+    if (!dataUrl) return;
+    soundEngine.playTelemetryPing();
+    const win = window.open('', '_blank', 'width=540,height=780');
+    if (!win) return;
+    win.document.write(
+      `<!doctype html><html><head><title>AVELORA VIP PASS — ${serialCode}</title><style>body{margin:0;display:flex;align-items:center;justify-content:center;min-height:100vh;background:#121212}img{max-width:92vw;max-height:94vh;box-shadow:0 20px 60px rgba(0,0,0,.6)}</style></head><body><img src="${dataUrl}" onload="window.print()" /></body></html>`
+    );
+    win.document.close();
   };
 
   return (
     <div className="flex flex-col h-full w-full bg-[#111113] text-[#ECEBE6] overflow-y-auto hw-scroll-dark">
-      {/* Top Event Command Telemetry Header */}
-      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-[#18181B] border-b border-[#2A2A2F] font-mono text-[10px]">
+      {/* Header */}
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-[#18181B] border-b border-[#2A2A30] font-mono text-[10px]">
         <div className="flex items-center gap-2 min-w-0">
           <Radio className="w-3.5 h-3.5 text-[#FF4D00] shrink-0" />
           <span className="font-bold tracking-[0.14em] truncate">
@@ -622,15 +636,15 @@ export default function EventCommandApp({ isActive, perf }: EventCommandAppProps
           </span>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <span className="hidden sm:inline-block text-[#9D9C94]">GUEST STAR & STAGE OPS</span>
+          <span className="hidden sm:inline-block text-[#9D9C94]">GUEST STAR COORD · SMAN 1 GIRI</span>
           <span className="rounded bg-[#FF4D00]/20 border border-[#FF4D00]/50 px-1.5 py-0.5 text-[9px] font-bold text-[#FF4D00]">
             DMX: {LIGHTING_CUES[lightingMode].label}
           </span>
         </div>
       </div>
 
-      {/* Upper Viewport: 3D Stage Lighting & Truss Visualizer */}
-      <div className="relative h-[225px] sm:h-[250px] shrink-0 w-full border-b border-[#29292E] bg-[#09090B]">
+      {/* 3D Stage & Volumetric Truss Lighting Visualizer */}
+      <div className="relative h-[225px] sm:h-[250px] shrink-0 w-full border-b border-[#29292F] bg-[#09090B]">
         <WebGLErrorBoundary moduleName="AVELORA.CMD">
           <Canvas
             dpr={perf.dpr}
@@ -642,7 +656,7 @@ export default function EventCommandApp({ isActive, perf }: EventCommandAppProps
           </Canvas>
         </WebGLErrorBoundary>
 
-        {/* DMX Cue Switcher Overlay */}
+        {/* Lighting Color Presets */}
         <div className="absolute bottom-2.5 left-2.5 right-2.5 flex flex-wrap items-center justify-between gap-1.5 pointer-events-none">
           <div className="flex flex-wrap gap-1 pointer-events-auto">
             {(Object.keys(LIGHTING_CUES) as StageLightingMode[]).map((mode) => {
@@ -658,7 +672,7 @@ export default function EventCommandApp({ isActive, perf }: EventCommandAppProps
                   className={`hw-btn inline-flex items-center gap-1 rounded px-2 py-1 font-mono text-[9px] font-bold tracking-wider border backdrop-blur-md cursor-pointer ${
                     active
                       ? 'bg-[#FF4D00] border-[#ECEBE6] text-[#121212]'
-                      : 'bg-[#121212]/80 border-[#36363A] text-[#D8D7D0] hover:border-[#FFB800]'
+                      : 'bg-[#121212]/80 border-[#36363C] text-[#D8D7D0] hover:border-[#FFB800]'
                   }`}
                 >
                   <Zap className="w-2.5 h-2.5" />
@@ -667,15 +681,15 @@ export default function EventCommandApp({ isActive, perf }: EventCommandAppProps
               );
             })}
           </div>
-          <span className="hidden md:inline-block rounded bg-[#121212]/80 border border-[#2F2F34] px-2 py-1 font-mono text-[9px] text-[#00E599]">
-            3D TRUSS RIG // ORBIT ENABLED
+          <span className="hidden md:inline-block rounded bg-[#121212]/80 border border-[#2F2F36] px-2 py-1 font-mono text-[9px] text-[#00E599]">
+            VOLUMETRIC BEAMS + MONITOR RIG
           </span>
         </div>
       </div>
 
-      {/* Lower Command Deck: Sub-Navigation Tabs */}
-      <div className="shrink-0 flex items-center justify-between gap-2 px-3 py-2 bg-[#161619] border-b border-[#27272C]">
-        <div className="flex items-center gap-1.5">
+      {/* Lower Command Tabs */}
+      <div className="shrink-0 flex items-center justify-between gap-2 px-3 py-2 bg-[#161619] border-b border-[#27272D]">
+        <div className="flex flex-wrap items-center gap-1.5">
           {[
             { id: 'rundown', label: 'RUNDOWN', icon: Clock },
             { id: 'logistics', label: `LOGISTICS (${completedTasks}/${tasks.length})`, icon: CheckSquare },
@@ -694,7 +708,7 @@ export default function EventCommandApp({ isActive, perf }: EventCommandAppProps
                 className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 font-mono text-[10px] font-bold tracking-wider transition-colors cursor-pointer ${
                   active
                     ? 'bg-[#ECEBE6] text-[#121212]'
-                    : 'bg-[#202024] text-[#9E9D95] hover:text-[#ECEBE6]'
+                    : 'bg-[#202025] text-[#9E9D95] hover:text-[#ECEBE6]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -705,12 +719,12 @@ export default function EventCommandApp({ isActive, perf }: EventCommandAppProps
         </div>
 
         <span className="hidden sm:inline-block font-mono text-[9px] text-[#7D7C76]">
-          COORD: TAUFIQ // SMAN 1 GIRI
+          COORD: TAUFIQ // OPEK
         </span>
       </div>
 
       {/* Active Tab Content */}
-      <div className="flex-1 min-h-[210px] p-3 sm:p-3.5 bg-[#121214]">
+      <div className="flex-1 min-h-[220px] p-3 sm:p-3.5 bg-[#121214]">
         {tab === 'rundown' && (
           <div className="space-y-1.5">
             {RUNDOWN_CUES.map((cue) => {
@@ -727,7 +741,7 @@ export default function EventCommandApp({ isActive, perf }: EventCommandAppProps
                   className={`w-full text-left rounded-lg border px-3 py-2 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 transition-colors cursor-pointer ${
                     active
                       ? 'bg-[#1F1A17] border-[#FF4D00] text-[#ECEBE6]'
-                      : 'bg-[#18181B] border-[#28282D] text-[#C8C7BF] hover:border-[#4A4A52]'
+                      : 'bg-[#18181C] border-[#28282F] text-[#C8C7BF] hover:border-[#4A4A54]'
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
@@ -739,12 +753,9 @@ export default function EventCommandApp({ isActive, perf }: EventCommandAppProps
                       <div className="font-mono text-[9px] text-[#8E8D86]">{cue.dept}</div>
                     </div>
                   </div>
-
                   <span
                     className={`shrink-0 rounded px-2 py-0.5 font-mono text-[9px] font-bold ${
-                      active
-                        ? 'bg-[#FF4D00] text-[#121212]'
-                        : 'bg-[#252529] text-[#00E599]'
+                      active ? 'bg-[#FF4D00] text-[#121212]' : 'bg-[#25252B] text-[#00E599]'
                     }`}
                   >
                     {active ? 'CUE ARMED' : cue.status}
@@ -757,15 +768,14 @@ export default function EventCommandApp({ isActive, perf }: EventCommandAppProps
 
         {tab === 'logistics' && (
           <div className="space-y-2.5">
-            {/* Progress Readout */}
-            <div className="rounded-lg bg-[#18181B] border border-[#2A2A2F] p-2.5">
+            <div className="rounded-lg bg-[#18181C] border border-[#2A2A31] p-2.5">
               <div className="flex items-center justify-between font-mono text-[10px] mb-1.5">
-                <span className="text-[#9E9D95]">HOSPITALITY & STAGE READINESS</span>
+                <span className="text-[#9E9D95]">HOSPITALITY & PRODUCTION READINESS</span>
                 <span className="font-bold text-[#00E599] tabular-nums">
                   {Math.round((completedTasks / tasks.length) * 100)}% CLEARED
                 </span>
               </div>
-              <div className="h-2 rounded-full bg-[#26262A] overflow-hidden">
+              <div className="h-2 rounded-full bg-[#26262C] overflow-hidden">
                 <div
                   className="h-full bg-[#00E599] transition-all duration-300"
                   style={{ width: `${(completedTasks / tasks.length) * 100}%` }}
@@ -786,7 +796,7 @@ export default function EventCommandApp({ isActive, perf }: EventCommandAppProps
                 className={`w-full text-left rounded-lg border px-3 py-2 flex items-start gap-2.5 transition-colors cursor-pointer ${
                   task.done
                     ? 'bg-[#151D1A] border-[#00E599]/35 text-[#B9D8CC]'
-                    : 'bg-[#18181B] border-[#2A2A2F] text-[#ECEBE6] hover:border-[#FF4D00]'
+                    : 'bg-[#18181C] border-[#2A2A31] text-[#ECEBE6] hover:border-[#FF4D00]'
                 }`}
               >
                 {task.done ? (
@@ -794,17 +804,11 @@ export default function EventCommandApp({ isActive, perf }: EventCommandAppProps
                 ) : (
                   <Square className="w-4 h-4 text-[#7D7C76] shrink-0 mt-0.5" />
                 )}
-                <div className="min-w-0">
-                  <span className="inline-block font-mono text-[9px] font-bold tracking-wider text-[#FFB800] mr-2">
+                <div className="min-w-0 font-mono text-[10.5px] leading-relaxed">
+                  <span className="inline-block text-[9px] font-bold tracking-wider text-[#FFB800] mr-2">
                     [{task.category}]
                   </span>
-                  <span
-                    className={`font-mono text-[11px] leading-snug ${
-                      task.done ? 'line-through opacity-75' : ''
-                    }`}
-                  >
-                    {task.label}
-                  </span>
+                  <span className={task.done ? 'line-through opacity-75' : ''}>{task.label}</span>
                 </div>
               </button>
             ))}
@@ -813,139 +817,156 @@ export default function EventCommandApp({ isActive, perf }: EventCommandAppProps
 
         {tab === 'pass' && (
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-start">
-            {/* Pass Config Controls */}
-            <div className="md:col-span-6 space-y-3 rounded-xl bg-[#18181B] border border-[#2B2B30] p-3.5">
-              <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold tracking-widest text-[#FF4D00]">
+            {/* Credential Form */}
+            <div className="md:col-span-6 space-y-3 rounded-xl bg-[#18181C] border border-[#2B2B32] p-3.5">
+              <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold tracking-wider text-[#FF4D00]">
                 <Sparkles className="w-3.5 h-3.5" />
-                OPERATOR BADGE GENERATOR
+                CUSTOM BACKSTAGE VIP PASS GENERATOR
               </div>
 
               <div>
-                <label className="block font-mono text-[9px] tracking-widest text-[#8E8D86] mb-1">
-                  GUEST / OPERATOR NAME
+                <label className="block font-mono text-[9px] tracking-widest text-[#9A9992] mb-1">
+                  OPERATOR / VISITOR NAME
                 </label>
                 <input
                   type="text"
-                  maxLength={24}
                   value={guestName}
+                  maxLength={24}
                   onChange={(e) => setGuestName(e.target.value)}
-                  placeholder="ENTER FULL NAME"
-                  className="w-full rounded-lg bg-[#111113] border border-[#323238] focus:border-[#FF4D00] px-3 py-2 font-mono text-xs text-[#ECEBE6] outline-none"
+                  placeholder="Enter your name..."
+                  className="w-full rounded-lg bg-[#101013] border border-[#34343C] focus:border-[#FF4D00] px-3 py-2 font-mono text-xs text-[#ECEBE6] outline-none"
                 />
               </div>
 
               <div>
-                <label className="block font-mono text-[9px] tracking-widest text-[#8E8D86] mb-1.5">
-                  ACCESS CLEARANCE TIER
+                <label className="block font-mono text-[9px] tracking-widest text-[#9A9992] mb-1">
+                  ACCESS ROLE / CLEARANCE
                 </label>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {(
-                    [
-                      'GUEST STAR',
-                      'ALL ACCESS // OPS',
-                      'FOH ENGINEER',
-                      'PRESS / MEDIA',
-                    ] as const
-                  ).map((tier) => (
+                <input
+                  type="text"
+                  value={guestRole}
+                  maxLength={24}
+                  onChange={(e) => setGuestRole(e.target.value)}
+                  placeholder="e.g. GUEST STAR, CREATIVE DIR..."
+                  className="w-full rounded-lg bg-[#101013] border border-[#34343C] focus:border-[#00E599] px-3 py-2 font-mono text-xs text-[#ECEBE6] outline-none"
+                />
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {ROLE_PRESETS.map((presetRole) => (
                     <button
-                      key={tier}
+                      key={presetRole}
                       type="button"
                       onClick={() => {
                         soundEngine.playKeyClick(1.1);
-                        setGuestTier(tier);
+                        setGuestRole(presetRole);
                       }}
-                      className={`rounded-md px-2 py-1.5 font-mono text-[9px] font-bold border transition-colors cursor-pointer ${
-                        guestTier === tier
+                      className={`rounded px-2 py-1 font-mono text-[9px] font-bold border cursor-pointer transition-colors ${
+                        guestRole === presetRole
                           ? 'bg-[#FF4D00] border-[#FF4D00] text-[#121212]'
-                          : 'bg-[#121214] border-[#2E2E34] text-[#C5C4BC] hover:border-[#666]'
+                          : 'bg-[#121215] border-[#303038] text-[#B8B7B0] hover:border-[#00E599]'
                       }`}
                     >
-                      {tier}
+                      {presetRole}
                     </button>
                   ))}
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={handleDownloadBadgePng}
-                className="hw-btn w-full flex items-center justify-center gap-2 rounded-lg bg-[#00E599] hover:bg-[#00d08a] text-[#121212] py-2.5 px-3 font-mono text-[11px] font-bold tracking-wider cursor-pointer"
-              >
-                <Download className="w-4 h-4" />
-                DOWNLOAD HIGH-RES PNG BADGE
-              </button>
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={handleDownloadBadgePng}
+                  className="hw-btn inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#00E599] text-[#121212] py-2 px-3 font-mono text-[10px] font-bold tracking-wider cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  DOWNLOAD PNG
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePrintBadge}
+                  className="hw-btn inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#ECEBE6] text-[#121212] py-2 px-3 font-mono text-[10px] font-bold tracking-wider cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  PRINT BADGE
+                </button>
+              </div>
             </div>
 
-            {/* Live Tactile Swiss-Industrial VIP Backstage Pass Preview */}
+            {/* Live High-Contrast Printable VIP Badge Preview */}
             <div className="md:col-span-6 flex justify-center">
-              <div className="w-full max-w-[300px] rounded-xl bg-[#ECEBE6] text-[#121212] border-2 border-[#121212] p-3 shadow-[0_18px_40px_rgba(0,0,0,0.55)]">
-                {/* Lanyard Punch Cutout */}
-                <div className="mx-auto w-14 h-2.5 rounded-full bg-[#121212] mb-2.5" />
+              <div className="w-full max-w-[285px] rounded-xl bg-[#ECEBE6] text-[#121212] border-[3px] border-[#121212] p-3 shadow-[0_18px_40px_rgba(0,0,0,0.55)]">
+                {/* Lanyard Slot */}
+                <div className="mx-auto w-14 h-2 rounded-full bg-[#121212] mb-2.5" />
 
-                {/* Top Obsidian Header */}
                 <div className="rounded-lg bg-[#121212] text-[#ECEBE6] p-2.5">
-                  <div className="font-mono text-[8px] tracking-[0.16em] text-[#FF4D00] font-bold">
+                  <div className="font-mono text-[8px] font-bold tracking-[0.14em] text-[#FF4D00]">
                     AVELORA GPGNSS XLI // DIES NATALIS 53
                   </div>
-                  <div className="font-display text-base font-bold tracking-tight mt-0.5">
-                    VIP BACKSTAGE PASS
+                  <div className="font-display text-base font-bold leading-tight mt-0.5">
+                    BACKSTAGE VIP PASS
                   </div>
                   <div className="font-mono text-[8px] text-[#00E599] mt-0.5">
-                    SMAN 1 GIRI BANYUWANGI · STAGE OPS
+                    SMAN 1 GIRI BANYUWANGI
                   </div>
                 </div>
 
-                {/* Clearance Strip */}
-                <div className="mt-2 rounded bg-[#FF4D00] px-2 py-1 font-mono text-[10px] font-bold tracking-widest text-[#121212] flex items-center justify-between">
-                  <span>{guestTier}</span>
-                  <span>2026</span>
+                <div className="mt-2 rounded bg-[#FF4D00] px-2 py-1 font-mono text-[10px] font-bold tracking-wider text-[#121212] truncate">
+                  {(guestRole.trim() || 'VIP ACCESS').toUpperCase()}
                 </div>
 
-                {/* Holder + QR Matrix */}
-                <div className="mt-2.5 flex items-center justify-between gap-2.5">
-                  <div className="min-w-0">
-                    <div className="font-mono text-[8px] text-[#6E6C64] tracking-widest">
-                      HOLDER
-                    </div>
-                    <div className="font-display text-sm font-bold leading-tight break-words">
-                      {(guestName.trim() || 'VIP OPERATOR').toUpperCase()}
-                    </div>
-                    <div className="font-mono text-[9px] text-[#54524B] mt-1 tabular-nums">
-                      ID: {serialCode}
+                <div className="mt-2 pb-2 border-b border-[#121212]/20">
+                  <div className="font-mono text-[8px] text-[#6B6961]">CREDENTIAL HOLDER</div>
+                  <div className="font-display text-sm font-bold truncate">
+                    {(guestName.trim() || 'VIP OPERATOR').toUpperCase()}
+                  </div>
+                </div>
+
+                {/* QR Matrix + Serial */}
+                <div className="mt-2.5 flex items-center gap-2.5">
+                  <div className="p-1 bg-[#121212] rounded shrink-0">
+                    <div
+                      className="grid bg-[#ECEBE6] p-0.5"
+                      style={{
+                        gridTemplateColumns: `repeat(${qrMatrix.length}, 4px)`,
+                        gridTemplateRows: `repeat(${qrMatrix.length}, 4px)`,
+                      }}
+                    >
+                      {qrMatrix.flatMap((row, ry) =>
+                        row.map((filled, rx) => (
+                          <span
+                            key={`${ry}-${rx}`}
+                            style={{ backgroundColor: filled ? '#121212' : '#ECEBE6' }}
+                          />
+                        ))
+                      )}
                     </div>
                   </div>
-
-                  {/* Live Deterministic QR SVG */}
-                  <svg
-                    viewBox={`0 0 ${qrMatrix.length} ${qrMatrix.length}`}
-                    className="w-16 h-16 shrink-0 bg-white p-1 border border-[#121212] rounded"
-                    shapeRendering="crispEdges"
-                    aria-label="VIP Pass QR Matrix"
-                  >
-                    {qrMatrix.map((row, ry) =>
-                      row.map((filled, rx) =>
-                        filled ? (
-                          <rect key={`${rx}-${ry}`} x={rx} y={ry} width="1" height="1" fill="#121212" />
-                        ) : null
-                      )
-                    )}
-                  </svg>
+                  <div className="min-w-0 font-mono text-[8.5px] space-y-1">
+                    <div>
+                      <div className="text-[#6E6C64]">SERIAL</div>
+                      <div className="font-bold truncate">{serialCode}</div>
+                    </div>
+                    <div>
+                      <div className="text-[#6E6C64]">ZONES</div>
+                      <div className="font-bold text-[#FF4D00]">FOH · STAGE · VIP</div>
+                    </div>
+                  </div>
                 </div>
 
-                {/* Code-128 Style Barcode Footer */}
-                <div className="mt-2.5 pt-2 border-t border-[#121212]/20">
-                  <div className="flex items-stretch gap-[2px] h-7 overflow-hidden">
-                    {barcodeBars.map((w, idx) => (
-                      <div
+                {/* Code-128 style Barcode */}
+                <div className="mt-2.5 pt-2 border-t border-[#121212]/15">
+                  <div className="flex items-stretch h-7 gap-[1.5px] overflow-hidden">
+                    {barcodeBars.map((wUnit, idx) => (
+                      <span
                         key={idx}
-                        style={{ flexGrow: w }}
-                        className={idx % 2 === 0 ? 'bg-[#121212]' : 'bg-transparent'}
+                        style={{
+                          flexGrow: wUnit,
+                          backgroundColor: idx % 2 === 0 ? '#121212' : 'transparent',
+                        }}
                       />
                     ))}
                   </div>
-                  <div className="flex items-center justify-between font-mono text-[8px] text-[#55534C] mt-1">
-                    <span>{serialCode}</span>
-                    <span>OPEK-OS VERIFIED</span>
+                  <div className="font-mono text-[7.5px] font-bold tracking-widest text-center mt-1">
+                    {serialCode} // VERIFIED BY OPEK-OS
                   </div>
                 </div>
               </div>
